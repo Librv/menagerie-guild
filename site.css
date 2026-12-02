@@ -5,6 +5,7 @@
   --text: #ffffff;
   --dim: #808080;
   --detail: #bfbfbf;
+  --light: #c8c8c8; /* category counts and the share instructions */
   --gold: #ffd100;
   --cat: #c4a6ff; /* Not learned headers; lighter than the epic quality purple */
   --stripe: rgba(255, 255, 255, 0.035);
@@ -84,7 +85,7 @@ h2.group { margin: 0; padding: 4px 8px; color: var(--gold); font-size: 15px; fon
    out of that column. */
 .cathead { position: relative; padding-right: 64px; }
 .cathead .catname { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.cathead .catcount { position: absolute; left: calc(100% - 48px); top: 50%; transform: translateY(-50%); color: #c8c8c8; font-weight: 400; font-variant-numeric: tabular-nums; }
+.cathead .catcount { position: absolute; left: calc(100% - 48px); top: 50%; transform: translateY(-50%); color: var(--light); font-weight: 400; font-variant-numeric: tabular-nums; }
 /* A not learned name keeps its quality color (also the !important one of the Wowhead stylesheet),
    dimmed: less saturation and opacity. */
 .recipe.unknown .rname { filter: saturate(0.6); opacity: 0.6; }
@@ -175,7 +176,7 @@ h2.group { margin: 0; padding: 4px 8px; color: var(--gold); font-size: 15px; fon
 .titlebar { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
 .version { color: var(--dim); font-size: 12px; }
 .share { min-width: 0; }
-.share p { margin: 0 0 4px; color: var(--detail); }
+.share p { margin: 0 0 4px; color: var(--light); }
 .share-row { display: flex; gap: 6px; }
 #share-line { flex: 1; min-width: 0; font: 12px ui-monospace, Consolas, monospace; }
 @media (max-width: 700px) {
