@@ -11,10 +11,16 @@ const SHARE_LINE = '/run local n,m=0,"" for _,i in ipairs(C_TradeSkillUI.GetAllR
 const $ = (id) => document.getElementById(id);
 
 let data = null;
+let recipesDb = null; // recipes.json (all recipes by profession and category), null when it did not load
 let currentTab = null; // profession ID string
 let query = "";
 let visible = []; // [{prof, rec}] in list order
 let selected = -1; // index into visible
+const SHOW_UNKNOWN_KEY = "mng.showUnknown";
+const COLLAPSED_PREFIX = "mng.collapsed.";
+let recipesFailed = false; // recipes.json was asked for and did not load
+const RECIPES_TIMEOUT_MS = 4000; // wait for recipes.json this long
+let showUnknown = true; // rows of recipes that no member knows
 
 function el(tag, cls, text) {
   const e = document.createElement(tag);
@@ -456,6 +462,62 @@ function recipesOf(profId) {
     .sort(byName);
 }
 
+// Recipe of recipes.json that no member knows. Same fields as a data.json recipe.
+function unknownRecipe(id) {
+  const d = Object.hasOwn(recipesDb.recipes, id) ? recipesDb.recipes[id] : null;
+  if (!d) return null;
+  const r = { outputQty: d.outputQty, reagents: d.reagents || [] };
+  if (d.output !== undefined) r.output = d.output;
+  return { id, name: d.name, r, knownBy: [], unknown: true };
+}
+
+const catName = (n) => (n === "SEASON OF DISCOVERY" ? "Season of Discovery" : n);
+
+// A profession as categories in the order of recipes.json: [{id, name, recs}].
+// The last one, "Other", holds guild recipes that recipes.json does not list
+// for it. Null when recipes.json has no entry for the profession.
+function recipeSections(profId) {
+  const rp = recipesDb && Object.hasOwn(recipesDb.professions, profId) ? recipesDb.professions[profId] : null;
+  if (!rp) return null;
+  const byId = new Map(recipesOf(profId).map((r) => [Number(r.id), r]));
+  const placed = new Set();
+  const sections = [];
+  for (const c of rp.categories) {
+    const recs = [];
+    for (const sid of c.recipes) {
+      if (placed.has(sid)) continue;
+      const rec = byId.get(sid) || unknownRecipe(sid);
+      if (!rec) continue;
+      placed.add(sid);
+      recs.push(rec);
+    }
+    sections.push({ id: String(c.id), name: catName(c.name), recs });
+  }
+  const other = [...byId.values()].filter((r) => !placed.has(Number(r.id))).sort(byName);
+  if (other.length) sections.push({ id: "other", name: "Other", recs: other });
+  return sections;
+}
+
+const shown = (rec) => !rec.unknown || showUnknown;
+
+// Recipes of a profession for the search: no categories.
+function allRecipes(profId) {
+  const sections = recipeSections(profId);
+  if (!sections) return recipesOf(profId);
+  return sections.flatMap((s) => s.recs).sort(byName);
+}
+
+function loadCollapsed(profId) {
+  try {
+    const a = JSON.parse(localStorage.getItem(COLLAPSED_PREFIX + profId));
+    return new Set(Array.isArray(a) ? a.map(String) : []);
+  } catch (e) { return new Set(); }
+}
+
+function saveCollapsed(profId, set) {
+  try { localStorage.setItem(COLLAPSED_PREFIX + profId, JSON.stringify([...set])); } catch (e) { /* storage blocked: not kept */ }
+}
+
 // Same rules as the addon search: "name part #term #term".
 function parseQuery(q) {
   q = q.toLowerCase();
@@ -469,6 +531,7 @@ function parseQuery(q) {
 function matches(rec, pq) {
   if (pq.name && !rec.name.toLowerCase().includes(pq.name)) return false;
   if (!pq.terms.length) return true;
+  if (rec.unknown) return false; // no addon tip
   // # terms match the addon tip text only: the same result whether or not
   // Wowhead data has been fetched yet.
   const tip = tipOf(rec.r).toLowerCase();
@@ -523,7 +586,7 @@ function rowSeen(row) {
 }
 
 function buildRow(item, idx) {
-  const row = el("button", "recipe");
+  const row = el("button", item.rec.unknown ? "recipe unknown" : "recipe");
   row.appendChild(iconFrame("", "small"));
   row.appendChild(el("span", "rname", item.rec.name + (item.rec.r.outputQty > 1 ? " x" + item.rec.r.outputQty : "")));
   row.type = "button";
@@ -584,13 +647,14 @@ function renderDetail() {
     if (fallback) fallback.replaceWith(wb); else itemRow.appendChild(wb);
   });
   box.appendChild(el("h3", "section", "Reagents:"));
-  if (!data.recipes[rec.id]) {
+  if (!rec.unknown && !data.recipes[rec.id]) {
     box.appendChild(el("div", "dim", "No recipe data"));
   } else {
     for (const [iid, n] of rec.r.reagents || []) {
       const line = el("div", "reagent");
       const label = n + "x " + itemName(iid);
       const frame = iconFrame("", "medium");
+      const text = el("span", "rtext", label);
       if (validId(iid)) {
         // Wowhead's widget (tooltips.js) shows its floating tooltip for this link.
         const a = el("a", "rlink");
@@ -601,15 +665,26 @@ function renderDetail() {
         a.dataset.tooltipMode = "cursor";
         a.target = "_blank";
         a.rel = "noopener noreferrer";
-        a.append(frame, el("span", "rtext", label));
+        a.append(frame, text);
         line.appendChild(a);
       } else {
-        line.append(frame, el("span", "rtext", label));
+        line.append(frame, text);
       }
       box.appendChild(line);
-      if (validId(iid)) withItem(iid, true, alive, (e) => showIcon(frame, e, "medium"));
+      if (validId(iid)) {
+        withItem(iid, true, alive, (e) => {
+          showIcon(frame, e, "medium");
+          // An unknown recipe has reagents that data.json may not name: Wowhead does.
+          const t = rec.unknown && !(data.items[iid] && data.items[iid].name) ? wtipOf(iid) : null;
+          if (t && t.lines[0] && t.lines[0].segs.length) text.textContent = n + "x " + t.lines[0].segs.map((x) => x.t).join("");
+        });
+      }
     }
     if (rec.r.incomplete) box.appendChild(el("div", "note", "Some reagents are unknown"));
+  }
+  if (rec.unknown) {
+    box.appendChild(el("h3", "section", "Known by: nobody"));
+    return;
   }
   box.appendChild(el("h3", "section", "Known by:"));
   for (const k of rec.knownBy) {
@@ -665,9 +740,28 @@ function renderTabs() {
   }
 }
 
-function renderList() {
+function addRows(parent, recs, prof) {
+  for (const rec of recs) {
+    visible.push({ prof, rec });
+    parent.appendChild(buildRow(visible[visible.length - 1], visible.length - 1));
+  }
+}
+
+function toggleCat(id) {
+  const set = loadCollapsed(currentTab);
+  if (!set.delete(id)) set.add(id);
+  saveCollapsed(currentTab, set);
+  renderList(true);
+  const head = [...document.querySelectorAll(".cathead")].find((h) => h.dataset.cat === id);
+  if (head) head.focus({ preventScroll: true });
+}
+
+// `keep`: render again with the same selection and scroll position (a fold or
+// the checkbox changed), not as a new view.
+function renderList(keep) {
   const list = $("list");
   const box = $("listbox");
+  const before = keep ? { sel: visible[selected], top: list.scrollTop } : null;
   if (rowObserver) rowObserver.disconnect();
   rowObserver = new IntersectionObserver((entries) => {
     for (const en of entries) {
@@ -681,7 +775,7 @@ function renderList() {
   if (query.trim()) {
     const pq = parseQuery(query);
     for (const p of professionList()) {
-      const recs = recipesOf(p.id).filter((r) => matches(r, pq));
+      const recs = allRecipes(p.id).filter((r) => shown(r) && matches(r, pq));
       if (!recs.length) continue;
       const group = el("div", "rgroup");
       group.setAttribute("role", "group");
@@ -689,28 +783,50 @@ function renderList() {
       h.id = "grp-" + p.id;
       group.setAttribute("aria-labelledby", h.id);
       group.appendChild(h);
-      for (const rec of recs) {
-        visible.push({ prof: p.id, rec });
-        group.appendChild(buildRow(visible[visible.length - 1], visible.length - 1));
-      }
+      addRows(group, recs, p.id);
       box.appendChild(group);
     }
-    $("profline").textContent = "Search results";
+    $("proftext").textContent = "Search results";
   } else if (currentTab !== null) {
-    for (const rec of recipesOf(currentTab)) {
-      visible.push({ prof: currentTab, rec });
-      box.appendChild(buildRow(visible[visible.length - 1], visible.length - 1));
+    const sections = recipeSections(currentTab);
+    if (!sections) {
+      addRows(box, recipesOf(currentTab), currentTab);
+    } else {
+      const collapsed = loadCollapsed(currentTab);
+      for (const s of sections) {
+        const recs = s.recs.filter(shown);
+        if (!recs.length) continue;
+        const open = !collapsed.has(s.id);
+        const group = el("div", "rgroup");
+        group.setAttribute("role", "group");
+        const head = el("button", "cathead");
+        head.type = "button";
+        head.dataset.cat = s.id;
+        head.id = "head-" + s.id;
+        head.setAttribute("aria-expanded", open ? "true" : "false");
+        head.append(el("span", "arrow", "\u25BE"), el("span", "catname", s.name), el("span", "catcount", String(recs.length)));
+        head.addEventListener("click", () => toggleCat(s.id));
+        group.setAttribute("aria-labelledby", head.id);
+        group.appendChild(head);
+        if (open) {
+          const rows = el("div", "catrows");
+          addRows(rows, recs, currentTab);
+          group.appendChild(rows);
+        }
+        box.appendChild(group);
+      }
     }
     const ts = newestSave(currentTab);
-    $("profline").textContent = data.professions[currentTab] + (ts ? " updated " + ddmmyyyy(ts) : "");
+    $("proftext").textContent = data.professions[currentTab] + (ts ? " updated " + ddmmyyyy(ts) : "");
   }
   const msg = $("listmsg");
   msg.textContent = "No matches";
   msg.hidden = visible.length > 0 || !query.trim();
-  box.hidden = !visible.length;
-  $("status").textContent = visible.length ? visible.length + " recipes" : query.trim() ? "No matches" : "0 recipes";
-  list.scrollTop = 0;
-  select(visible.length ? 0 : -1);
+  box.hidden = !box.children.length;
+  $("status").textContent = (visible.length ? visible.length + " recipes" : query.trim() ? "No matches" : "0 recipes") + (recipesFailed ? " (recipe list not loaded)" : "");
+  list.scrollTop = before ? before.top : 0;
+  const at = before && before.sel ? visible.findIndex((v) => v.prof === before.sel.prof && v.rec.id === before.sel.rec.id) : -1;
+  select(at >= 0 ? at : visible.length ? 0 : -1);
 }
 
 function render() {
@@ -871,6 +987,47 @@ function checkData(d) {
   return d;
 }
 
+// Shape check of recipes.json. Throws on a shape the page cannot use (then the
+// page shows the flat lists, as it does without the file).
+function checkRecipes(d) {
+  const bad = (what) => { throw new Error("bad recipes: " + what); };
+  if (!isObj(d) || d.version !== 1 || !isObj(d.professions) || !isObj(d.recipes)) bad("shape");
+  for (const [id, p] of Object.entries(d.professions)) {
+    if (!isObj(p) || !Array.isArray(p.categories)) bad("profession " + id);
+    for (const c of p.categories) {
+      if (!isObj(c) || c.id === undefined || typeof c.name !== "string" || !Array.isArray(c.recipes)) bad("category in " + id);
+      for (const rid of c.recipes) {
+        if (!Number.isInteger(rid) || !Object.hasOwn(d.recipes, rid) || !isObj(d.recipes[rid]) || typeof d.recipes[rid].name !== "string") bad("recipe " + rid + " in " + id);
+      }
+    }
+  }
+  for (const [id, r] of Object.entries(d.recipes)) {
+    if (!isObj(r) || typeof r.name !== "string") bad("recipe " + id);
+    if (r.reagents !== undefined &&
+        !(Array.isArray(r.reagents) && r.reagents.every((p) => Array.isArray(p) && p.length === 2 && typeof p[1] === "number"))) {
+      bad("recipe " + id + " reagents");
+    }
+  }
+  return d;
+}
+
+// A recipes.json that does not answer in time counts as a failure: the page
+// must not wait for it forever.
+async function loadRecipes(url) {
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), RECIPES_TIMEOUT_MS);
+  try {
+    const res = await fetch(url, { cache: "no-cache", signal: ctl.signal });
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    recipesDb = checkRecipes(await res.json());
+  } catch (e) {
+    recipesDb = null;
+    recipesFailed = true;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function init() {
   setupShare();
   setupSplitter();
@@ -891,16 +1048,34 @@ async function init() {
     else next = Math.max(0, Math.min(last, selected + (e.key === "ArrowDown" ? 1 : -1)));
     select(next, true, true);
   });
+  try {
+    showUnknown = localStorage.getItem(SHOW_UNKNOWN_KEY) !== "0";
+  } catch (e) { /* storage blocked: the default */ }
+  $("showunknown").checked = showUnknown;
+  $("showunknown").addEventListener("change", (e) => {
+    showUnknown = e.target.checked;
+    try { localStorage.setItem(SHOW_UNKNOWN_KEY, showUnknown ? "1" : "0"); } catch (err) { /* not kept */ }
+    renderList(true);
+  });
+  const recipesUrl = document.querySelector('meta[name="recipes-url"]')?.content;
+  const recipesLoad = recipesUrl ? loadRecipes(recipesUrl) : Promise.resolve();
   const dataUrl = document.querySelector('meta[name="data-url"]')?.content || "data.json";
+  let loaded;
   try {
     const res = await fetch(dataUrl, { cache: "no-cache" });
     if (!res.ok) throw new Error("HTTP " + res.status);
-    data = checkData(await res.json());
+    loaded = checkData(await res.json());
   } catch (e) {
     data = null;
     showError("Could not load " + dataUrl + ": " + e.message);
     return;
   }
+  // data stays null until recipes.json is settled: a search typed meanwhile
+  // only stores the query (render does nothing without data), so no flat
+  // result list shows first and then changes.
+  await recipesLoad;
+  data = loaded;
+  $("showunknown-label").hidden = !recipesDb;
   const profs = professionList();
   currentTab = profs.length ? profs[0].id : null;
   render();

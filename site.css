@@ -35,7 +35,10 @@ button:hover { background: var(--hover); }
 .tabs { display: flex; flex-wrap: wrap; gap: 4px; }
 .tab { padding: 4px 12px; }
 .tab[aria-pressed="true"] { color: var(--gold); border-bottom-color: var(--gold); }
-.profline { color: var(--detail); border-bottom: 1px solid var(--divider); padding-bottom: 4px; }
+.profline { display: flex; justify-content: space-between; align-items: center; gap: 12px; color: var(--detail); border-bottom: 1px solid var(--divider); padding-bottom: 4px; }
+.showunknown { display: flex; align-items: center; gap: 6px; font-size: 13px; cursor: pointer; }
+.showunknown[hidden] { display: none; }
+.showunknown input { margin: 0; padding: 0; accent-color: var(--gold); }
 .error { color: #ff8a80; border: 1px solid #7a2e28; padding: 4px 8px; }
 .panes { flex: 1; min-height: 0; display: flex; }
 .pane { border: 1px solid var(--border); overflow-y: auto; min-height: 0; }
@@ -56,6 +59,26 @@ h2.group { margin: 0; padding: 4px 8px; color: var(--gold); font-size: 15px; fon
   padding: 4px 8px 4px 6px;
   border-left: 2px solid transparent;
 }
+.cathead {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  text-align: left;
+  border: 0;
+  border-bottom: 1px solid var(--divider);
+  background: transparent;
+  padding: 4px 8px;
+  color: var(--gold);
+  font-weight: 600;
+}
+.cathead:focus-visible { outline: 1px solid var(--gold); outline-offset: -1px; }
+.cathead .arrow { display: inline-block; width: 1em; }
+.cathead[aria-expanded="false"] .arrow { transform: rotate(-90deg); }
+.cathead .catcount { margin-left: auto; color: var(--dim); font-weight: 400; }
+/* !important: the Wowhead stylesheet sets ".q1 { color: ... !important }" on the quality classes. */
+.recipe.unknown .rname { color: var(--dim) !important; }
+.recipe.unknown .iconframe { opacity: 0.5; }
 .recipe:nth-of-type(even) { background: var(--stripe); }
 .recipe:hover { background: var(--hover); }
 .recipe[aria-selected="true"] { background: var(--selected); border-left-color: var(--gold); color: #ffffff; font-weight: 700; }

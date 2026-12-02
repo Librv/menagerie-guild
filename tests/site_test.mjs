@@ -62,18 +62,35 @@ const pageVersion = (indexHtml.match(/<span id="version"[^>]*>v([^<]+)</) || [])
 for (const f of ["site.js", "site.css"]) {
   if (!pageVersion || !indexHtml.includes(`${f}?v=${pageVersion}"`)) throw new Error(`index.html: ${f} needs ?v=${pageVersion} (the #version text)`);
 }
-fs.writeFileSync(path.join(siteDir, "index.html"), indexHtml.replace(dataUrlMeta, "$1data.json$2"));
+// The plain pages have no recipes-url meta tag: the flat list, as before the recipe gist. The cat pages have it.
+const recipesMeta = /<meta name="recipes-url" content="[^"]*">\n?/;
+const recipesUrlMeta = /(<meta name="recipes-url" content=")[^"]*(")/;
+if (!recipesUrlMeta.test(indexHtml)) throw new Error("index.html has no recipes-url meta tag");
+const plainHtml = indexHtml.replace(recipesMeta, "");
+fs.writeFileSync(path.join(siteDir, "index.html"), plainHtml.replace(dataUrlMeta, "$1data.json$2"));
+fs.copyFileSync(path.join(ROOT, "tests/site-fixture/recipes.json"), path.join(siteDir, "recipes.json"));
+fs.writeFileSync(path.join(siteDir, "recipes-bad.json"), JSON.stringify({ version: 1, professions: { 164: { categories: "x" } }, recipes: {} }));
+// Unusable recipes.json variants: ids that are strings (hostile "constructor"), an id that has no recipe entry, a recipe without a name.
+const badRecipes = (cats, recipes) => JSON.stringify({ version: 1, professions: { 164: { categories: cats } }, recipes });
+fs.writeFileSync(path.join(siteDir, "recipes-bad2.json"), badRecipes([{ id: 1, name: "X", recipes: ["constructor"] }], {}));
+fs.writeFileSync(path.join(siteDir, "recipes-bad3.json"), badRecipes([{ id: 1, name: "X", recipes: [3319] }], {}));
+fs.writeFileSync(path.join(siteDir, "recipes-bad4.json"), badRecipes([{ id: 1, name: "X", recipes: [3319] }], { 3319: {} }));
+for (const [page, file] of [["cat", "recipes.json"], ["catfail", "missing.json"], ["catbad", "recipes-bad.json"], ["catbad2", "recipes-bad2.json"], ["catbad3", "recipes-bad3.json"], ["catbad4", "recipes-bad4.json"], ["cathang", "hang.json"]]) {
+  fs.writeFileSync(path.join(siteDir, page + ".html"), indexHtml.replace(dataUrlMeta, "$1data.json$2").replace(recipesUrlMeta, "$1" + file + "$2"));
+}
 fs.copyFileSync(path.join(ROOT, "tests/site-fixture/data.json"), path.join(siteDir, "data.json"));
 fs.copyFileSync(path.join(ROOT, "tests/site-fixture/long.json"), path.join(siteDir, "long.json"));
-fs.writeFileSync(path.join(siteDir, "long.html"), indexHtml.replace(dataUrlMeta, "$1long.json$2"));
+fs.writeFileSync(path.join(siteDir, "long.html"), plainHtml.replace(dataUrlMeta, "$1long.json$2"));
 
 fs.writeFileSync(path.join(siteDir, "bad.json"), JSON.stringify({ professions: { 1: "A" }, members: { m: { 1: { savedAt: 1, recipes: [5] } } }, recipes: { 5: { name: "R", reagents: [7, 8] } }, items: {} }));
-fs.writeFileSync(path.join(siteDir, "bad.html"), indexHtml.replace(dataUrlMeta, "$1bad.json$2"));
+fs.writeFileSync(path.join(siteDir, "bad.html"), plainHtml.replace(dataUrlMeta, "$1bad.json$2"));
 // Spell-backed recipes (no output item). 13937 has an addon tip and the spell answers,
 // 14000 has an addon tip and the spell 404s, 15000 has the string id "s5" as output and reagent.
 fs.writeFileSync(path.join(siteDir, "spell.json"), JSON.stringify({ professions: { 1: "E" }, members: { m: { 1: { savedAt: 1795383147, recipes: [13937, 14000, 15000] } } },
   recipes: { 13937: { name: "Ench A", tip: "Ench A\nAddon fallback line" }, 14000: { name: "Ench B", tip: "Ench B\nKept addon line" }, 15000: { name: "Hostile", output: "s5", reagents: [["s5", 1]] } }, items: {} }));
-fs.writeFileSync(path.join(siteDir, "spell.html"), indexHtml.replace(dataUrlMeta, "$1spell.json$2"));
+fs.writeFileSync(path.join(siteDir, "spell.html"), plainHtml.replace(dataUrlMeta, "$1spell.json$2"));
+// A guild profession (1) that recipes.json does not list.
+fs.writeFileSync(path.join(siteDir, "catnoprof.html"), indexHtml.replace(dataUrlMeta, "$1spell.json$2").replace(recipesUrlMeta, "$1recipes.json$2"));
 
 const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".json": "application/json" };
 let dataDelayMs = 0; // delays data.json responses, to type before the data arrives
@@ -93,6 +110,7 @@ const server = http.createServer((req, res) => {
     res.end(buf);
     });
   };
+  if (p.endsWith("/hang.json")) return; // never answers: the page gives up by itself
   if (dataDelayMs && p.endsWith("/data.json")) setTimeout(send, dataDelayMs);
   else send();
 });
@@ -202,7 +220,7 @@ async function main() {
         : request.url === FAIL_URL
         ? S("Fetch.failRequest", { requestId, errorReason: "Failed" })
         : S("Fetch.fulfillRequest", { requestId, responseCode: 200, responseHeaders: [{ name: "Content-Type", value: "image/png" }], body: PNG_1X1 });
-      answer.catch((e) => consoleErrors.push("fetch answer failed: " + e.message));
+      answer.catch((e) => { if (!/Invalid InterceptionId/.test(e.message)) consoleErrors.push("fetch answer failed: " + e.message); }); // a navigation may have cancelled the request
     }
     if (msg.method === "Runtime.exceptionThrown") consoleErrors.push(msg.params.exceptionDetails.text + " " + (msg.params.exceptionDetails.exception?.description || ""));
     if (msg.method === "Runtime.consoleAPICalled" && msg.params.type === "error") consoleErrors.push("console.error " + JSON.stringify(msg.params.args.map((a) => a.value)));
@@ -250,7 +268,7 @@ async function main() {
   const selectedRows = () => ev(`[...document.querySelectorAll('#list .recipe[aria-selected=true]')].map(e => e.textContent)`);
   const detailName = () => ev(`document.querySelector('#detail .dname')?.textContent`);
   const detailText = () => ev(`document.getElementById('detail').innerText`);
-  const profline = () => ev(`document.getElementById('profline').textContent`);
+  const profline = () => ev(`document.getElementById('proftext').textContent`);
   const key = async (k, code, vk, text) => {
     await S("Input.dispatchKeyEvent", { type: "keyDown", key: k, code, windowsVirtualKeyCode: vk, ...(text ? { text } : {}) });
     await S("Input.dispatchKeyEvent", { type: "keyUp", key: k, code, windowsVirtualKeyCode: vk });
@@ -536,10 +554,14 @@ async function main() {
   cleared = netherLog.length;
   await S("Page.navigate", { url: origin + "/index.html" });
   await waitFor(`document.querySelectorAll('#list .recipe').length > 0`, "render after storage clear");
+  // Rows ask Wowhead only when the observer sees them: wait for the answers that the cache check below reads, so a quick tab switch cannot skip them.
+  const waitStored = (id) => waitFor(`localStorage.getItem('mng.wh.v1.${id}') !== null`, "stored answer for " + id);
+  await waitStored(7000);
 
   // Search
   await clickTab("Tailoring");
   await setSearch("LINEN");
+  await waitStored(6238);
   eq("name search (case-insensitive) switches to All view", await groups(), ["Tailoring"]);
   eq("name search results", await names(), ["Bolt of Linen Cloth x2", "Brown Linen Robe", "Brown Linen Shirt"]);
   eq("no tab selected in All view", await selectedTabs(), []);
@@ -729,6 +751,122 @@ async function main() {
   await idle();
   eq("string id s5 as output and reagent: no spell request, no item request, no error",
     [spellLog.slice(markSpell).includes(5), netherLog.slice(markItem).includes(5), consoleErrors.slice(errsBefore)], [false, false, []]);
+
+  // Categories and unknown recipes (recipes.json, the cat pages). Fixture: Blacksmithing has
+  // Weapons (Mace known, Sword unknown), a SEASON OF DISCOVERY category and Armor; Tailoring has
+  // Cloth, Bags (unknown Silk Bag) and guild recipes that recipes.json lacks ("Other").
+  const heads = () => ev(`[...document.querySelectorAll('#list .cathead')].map(e => [e.querySelector('.catname').textContent, e.querySelector('.catcount').textContent, e.getAttribute('aria-expanded')])`);
+  const loadCat = async (page = "/cat.html") => {
+    await S("Page.navigate", { url: origin + page });
+    await waitFor(`document.querySelectorAll('#list .recipe').length > 0`, "render of " + page);
+  };
+  await loadCat();
+  await ev(`localStorage.clear()`);
+  await loadCat();
+  eq("categories: headers in recipes.json order with counts, SEASON OF DISCOVERY renamed, rows in file order (not sorted)",
+    [await heads(), await names()],
+    [[["Weapons", "2", "true"], ["Season of Discovery", "1", "true"], ["Armor", "1", "true"]], ["Copper Mace", "Copper Sword", "Dual Thing", "Copper Bracers"]]);
+  eq("categories: tabs are the guild professions only (no Poisons)", await ev(`[...document.querySelectorAll('.tab')].map(e => e.textContent)`), ["Blacksmithing", "Enchanting", "Tailoring", "Zy Empty", "Zz" + XSS]);
+  await selectRow("Copper Sword");
+  await waitFor(`document.getElementById('detail').innerText.includes('1x L')`, "reagent names from Wowhead");
+  const sword = await detailText();
+  // The live Wowhead stylesheet (universal.css) has ".q1 { color: #fff !important }": the grey must win over it.
+  const greyUnderWowhead = await ev(`(() => {
+    const st = document.createElement('style');
+    st.textContent = '.q1 { color: #fff !important; }';
+    document.head.appendChild(st);
+    const n = document.querySelector('#list .recipe.unknown .rname');
+    n.classList.add('q1');
+    const c = getComputedStyle(n).color;
+    n.classList.remove('q1');
+    st.remove();
+    return c;
+  })()`);
+  eq("unknown recipe: greyed row (also under the Wowhead quality colours), Known by: nobody, reagents named by Wowhead when data.json has no name",
+    [await ev(`getComputedStyle(document.querySelector('#list .recipe.unknown .rname')).color`), greyUnderWowhead, sword.includes("Known by: nobody"), sword.includes("4x Copper Ingot"), (await knownRows()).length],
+    ["rgb(128, 128, 128)", "rgb(128, 128, 128)", true, true, 0]);
+  await clickTab("Tailoring");
+  eq("Other is the last category and holds guild recipes recipes.json lacks", [await heads(), await names()],
+    [[["Cloth", "3", "true"], ["Bags", "1", "true"], ["Other", "3", "true"]],
+      ["Bolt of Linen Cloth x2", "Brown Linen Shirt", "Brown Linen Robe", "Silk Bag", "Dual Thing", "Plain Thing", "Recipe 9999"]]);
+  await selectRow("Silk Bag");
+  check("unknown recipe reagent name from data.json wins over Wowhead", (await detailText()).includes("3x Bolt of Linen Cloth"), await detailText());
+  await selectRow("Brown Linen Shirt");
+  eq("known recipe still shows members from data.json", await knownRows(), [["Ana", "14/10 17:46"], ["Ana Example", "22/11 21:32"]]);
+
+  // Fold: remembered per profession, rows of a folded category are skipped by the arrow keys
+  await click(".cathead", 1);
+  eq("fold: header closed, rows gone, stored for the profession only",
+    [await heads(), await names(), await ev(`localStorage.getItem('mng.collapsed.197')`), await ev(`localStorage.getItem('mng.collapsed.164')`)],
+    [[["Cloth", "3", "true"], ["Bags", "1", "false"], ["Other", "3", "true"]], ["Bolt of Linen Cloth x2", "Brown Linen Shirt", "Brown Linen Robe", "Dual Thing", "Plain Thing", "Recipe 9999"], '["11"]', null]);
+  await selectRow("Brown Linen Robe");
+  await key("ArrowDown", "ArrowDown", 40);
+  eq("ArrowDown skips the folded category", await selectedRows(), ["Dual Thing"]);
+  await loadCat();
+  await clickTab("Tailoring");
+  eq("fold is remembered after a reload", await heads(), [["Cloth", "3", "true"], ["Bags", "1", "false"], ["Other", "3", "true"]]);
+  await click(".cathead", 1);
+  eq("fold: header opens again", (await heads())[1], ["Bags", "1", "true"]);
+
+  // Checkbox
+  eq("checkbox: on by default", await ev(`[document.getElementById('showunknown').checked, document.getElementById('showunknown-label').hidden]`), [true, false]);
+  await click("#showunknown");
+  eq("checkbox off: unknown rows and empty headers hidden, choice stored",
+    [await names(), (await heads()).map((h) => h[0]), await ev(`localStorage.getItem('mng.showUnknown')`)],
+    [["Bolt of Linen Cloth x2", "Brown Linen Shirt", "Brown Linen Robe", "Dual Thing", "Plain Thing", "Recipe 9999"], ["Cloth", "Other"], "0"]);
+  await loadCat();
+  eq("checkbox choice is remembered after a reload", await ev(`document.getElementById('showunknown').checked`), false);
+  await setSearch("copper");
+  eq("search follows the checkbox (off): no unknown Copper Sword", await names(), ["Copper Bracers", "Copper Mace"]);
+  await click("#showunknown");
+  eq("search follows the checkbox (on); results grouped by profession only, no category headers",
+    [await groups(), await names(), await ev(`document.querySelectorAll('#list .cathead').length`)],
+    [["Blacksmithing"], ["Copper Bracers", "Copper Mace", "Copper Sword"], 0]);
+  await setSearch("#e");
+  eq("# term never matches an unknown recipe", await names(), ["Copper Bracers", "Bolt of Linen Cloth x2", "Brown Linen Robe", "Brown Linen Shirt"]);
+  await setSearch("");
+
+  // Gaps: a profession with no recipes.json entry, a spell recipe in cat mode, corrupt stored values
+  await loadCat("/catnoprof.html");
+  eq("profession missing in recipes.json: flat list, no headers, no unknown rows",
+    [await names(), await ev(`document.querySelectorAll('#list .cathead, #list .recipe.unknown').length`)], [["Ench A", "Ench B", "Hostile"], 0]);
+  await loadCat();
+  await clickTab("Enchanting");
+  await selectRow("Enchant 2H Weapon - Greater Impact");
+  eq("spell recipe (no output) in cat mode: header and detail",
+    [await heads(), await detailName(), await knownRows()], [[["Enchant Weapon", "1", "true"]], "Enchant 2H Weapon - Greater Impact", [["Ana", "14/10 17:46"]]]);
+  for (const bad of ["not json{", '{"a":1}', '"x"', "[null]"]) {
+    await ev(`(() => { localStorage.setItem('mng.collapsed.197', ${JSON.stringify(bad)}); localStorage.setItem('mng.showUnknown', 'garbage'); })()`);
+    await loadCat();
+    await clickTab("Tailoring");
+    eq("corrupt stored fold and checkbox values (" + bad + "): defaults apply", [await heads(), await ev(`document.getElementById('showunknown').checked`), await ev(`document.getElementById('error').hidden`)],
+      [[["Cloth", "3", "true"], ["Bags", "1", "true"], ["Other", "3", "true"]], true, true]);
+  }
+  await ev(`localStorage.clear()`);
+
+  // recipes.json missing, hanging or unusable: the flat list, no error box
+  const errsCat = consoleErrors.length;
+  const flatState = async () => [await names(), await ev(`document.querySelectorAll('#list .cathead').length`), await ev(`document.getElementById('showunknown-label').hidden`), await ev(`document.getElementById('error').hidden`), await ev(`document.getElementById('status').textContent`)];
+  for (const page of ["/catfail.html", "/catbad.html", "/catbad2.html", "/catbad3.html", "/catbad4.html"]) {
+    await loadCat(page);
+    eq("recipes.json fails (" + page + "): flat list, no headers, no checkbox, no error box, status line says so",
+      await flatState(), [["Copper Bracers", "Copper Mace", "Dual Thing"], 0, true, true, "3 recipes (recipe list not loaded)"]);
+  }
+  // A recipes.json that never answers: typing meanwhile shows nothing, then the flat list comes within the timeout (4 s in site.js).
+  const tHang = Date.now();
+  await S("Page.navigate", { url: origin + "/cathang.html" });
+  await waitFor(`document.getElementById('listmsg') && document.getElementById('listmsg').textContent === 'Loading...' && !document.getElementById('listmsg').hidden`, "loading line");
+  await setSearch("copper");
+  await sleep(300);
+  const midWait = await names();
+  await waitFor(`document.querySelectorAll('#list .recipe').length > 0`, "flat list after the recipes timeout");
+  const hangMs = Date.now() - tHang;
+  eq("recipes.json hangs: nothing shown while waiting, then the flat list with the typed search, no error box",
+    [midWait, await flatState(), hangMs < 8000], [[], [["Copper Bracers", "Copper Mace"], 0, true, true, "2 recipes (recipe list not loaded)"], true]);
+  // Only the 404 of the missing file is expected: nothing else may have been logged.
+  const expected404 = (e) => /status of 404/.test(e) && e.includes("/missing.json");
+  const newErrs = consoleErrors.splice(errsCat).filter((e) => !expected404(e));
+  eq("no other console errors from the failing recipes.json pages", newErrs, []);
 
   // Malformed data.json: the error line shows, not a blank page
   await S("Page.navigate", { url: origin + "/bad.html" });
