@@ -41,7 +41,7 @@ const WCLASS = /^(?:q|q(?:10|[0-9])|moneygold|moneysilver|moneycopper|indent)$/;
 const WCOLOR = /^q(?:10|[0-9])?$/;
 const WSKIP = new Set(["SCRIPT", "STYLE", "IMG", "SVG", "IFRAME", "OBJECT", "EMBED", "VIDEO", "AUDIO", "CANVAS", "TEMPLATE", "NOSCRIPT", "LINK", "META", "TITLE", "HEAD"]);
 const WBLOCK = new Set(["TABLE", "TBODY", "THEAD", "TFOOT", "TR", "TD", "TH", "DIV", "P", "UL", "OL", "LI", "H1", "H2", "H3", "H4", "H5", "H6"]);
-const wtipCache = new Map(); // item id -> {lines}, or null when it has no usable tooltip
+const wtipCache = new Map(); // ref (item id or spell ref) -> {lines}, or null when it has no usable tooltip
 
 // Active whitelisted classes of an element on top of the inherited ones. A
 // quality color class replaces the inherited one.
@@ -126,17 +126,17 @@ function parseWowhead(html) {
   return { lines };
 }
 
-// Parsed Wowhead tooltip of an item, cached after the first parse. Null when
-// the item is not in the memory cache (not fetched yet, or Wowhead has no data
-// for it) or has no tooltip.
-function wtipOf(itemId) {
-  const it = itemId !== undefined ? whMem.get(itemId) : null;
+// Parsed Wowhead tooltip of an item or spell (see whRefOfRecipe for refs),
+// cached after the first parse. Null when it is not in the memory cache (not
+// fetched yet, or Wowhead has no data for it) or has no tooltip.
+function wtipOf(ref) {
+  const it = ref !== undefined ? whMem.get(ref) : null;
   if (!it || !it.tooltip) return null;
-  if (!wtipCache.has(itemId)) {
+  if (!wtipCache.has(ref)) {
     const m = parseWowhead(it.tooltip);
-    wtipCache.set(itemId, m.lines.length ? m : null);
+    wtipCache.set(ref, m.lines.length ? m : null);
   }
-  return wtipCache.get(itemId);
+  return wtipCache.get(ref);
 }
 
 const wClassNames = (c) => c.split(" ").filter((x) => x).map((x) => "w-" + x).join(" ");
@@ -174,25 +174,41 @@ function wowheadTipBox(m) {
 }
 
 // Wowhead data module. Each visitor's browser fetches the Forever (WoW Forever)
-// tooltip data of an item from nether.wowhead.com, the same host Wowhead's own
-// widget uses. There is no fetch at publish time. An entry is
-// {icon, quality, tooltip}; null means Wowhead has no data for the item.
-const WH_URL = "https://nether.wowhead.com/forever/tooltip/item/";
+// tooltip data of an item or a spell from nether.wowhead.com, the same host
+// Wowhead's own widget uses. There is no fetch at publish time. An entry is
+// {icon, quality, tooltip}; null means Wowhead has no data for it.
+// A ref names what to fetch: an item is its number (the id), a spell is the
+// string "s<id>". The refs are also the keys of the caches and of the storage
+// (after WH_PREFIX), so the keys of items stay as they were before spells.
+const WH_URL = "https://nether.wowhead.com/forever/tooltip/";
 const WH_PREFIX = "mng.wh.v1.";
 const WH_TTL = 7 * 24 * 3600 * 1000;
 const WH_MISSING_TTL = 24 * 3600 * 1000;
 const WH_MAX_TIP = 20000; // bytes
 const WH_CONCURRENCY = 6;
-const whMem = new Map(); // item id -> entry or null (known missing)
-const whInflight = new Map(); // item id -> promise
+const whMem = new Map(); // ref -> entry or null (known missing)
+const whInflight = new Map(); // ref -> promise
 const whQueue = []; // jobs not started yet
-const whQueued = new Map(); // item id -> its job in whQueue
-const whFailed = new Map(); // item id -> time of the last network/5xx failure
-const WH_RETRY_MS = 60 * 1000; // no new request for a failed id before this
+const whQueued = new Map(); // ref -> its job in whQueue
+const whFailed = new Map(); // ref -> time of the last network/5xx failure
+const WH_RETRY_MS = 60 * 1000; // no new request for a failed ref before this
 let whActive = 0;
 
 const ICON_NAME = /^[a-z0-9_-]+$/;
 const validId = (id) => Number.isInteger(id) && id > 0 && id < 1e9;
+const SPELL_REF = /^s[1-9][0-9]{0,8}$/;
+const validRef = (ref) => validId(ref) || (typeof ref === "string" && SPELL_REF.test(ref));
+const spellRef = (id) => (/^[1-9][0-9]{0,8}$/.test(String(id)) ? "s" + id : undefined);
+// Ref of what a recipe shows: its output item, or for a recipe with no output
+// (an enchant) the spell of its own id. An output that is not a valid item id
+// gives no ref (the data is untrusted: a string such as "s5" must not fetch a spell).
+const whRefOfRecipe = (rec) => {
+  if (rec.r.output === undefined) return spellRef(rec.id);
+  return validId(rec.r.output) ? rec.r.output : undefined;
+};
+// A ref from a dataset value (a string) back to a ref.
+const refFromText = (t) => (SPELL_REF.test(t) ? t : Number(t));
+const whUrl = (ref) => WH_URL + (typeof ref === "string" ? "spell/" + ref.slice(1) : "item/" + ref);
 // Wowhead quality classes go up to 10 (the addon's own range is 0..8, see qualityClass).
 const validQuality = (q) => Number.isInteger(q) && q >= 0 && q <= 10;
 
@@ -300,7 +316,7 @@ function whPromote(id) {
 }
 
 async function whRequest(id) {
-  const res = await fetch(WH_URL + id, { credentials: "omit", referrerPolicy: "no-referrer" });
+  const res = await fetch(whUrl(id), { credentials: "omit", referrerPolicy: "no-referrer" });
   if (res.status === 404) return null;
   if (!res.ok) throw new Error("HTTP " + res.status);
   return whSanitize(await res.json());
@@ -312,7 +328,7 @@ async function whRequest(id) {
 // re-render does not fire the same failing request again). `urgent` jumps the
 // queue, also for an id that already waits in it.
 function getItem(id, urgent) {
-  if (!validId(id)) return Promise.resolve(null);
+  if (!validRef(id)) return Promise.resolve(null);
   const known = whLookup(id);
   if (known !== undefined) return Promise.resolve(known);
   if (whInflight.has(id)) {
@@ -337,10 +353,10 @@ function getItem(id, urgent) {
   return p;
 }
 
-// Calls cb(entry) with the entry of an item (null: no data). Synchronous when
+// Calls cb(entry) with the entry of an item or spell (null: no data). Synchronous when
 // it is already known. `alive` is checked before a late call.
 function withItem(id, urgent, alive, cb) {
-  if (!validId(id)) return;
+  if (!validRef(id)) return;
   const known = whLookup(id);
   if (known !== undefined) { cb(known); return; }
   getItem(id, urgent).then((e) => { if (alive()) cb(e); });
@@ -489,14 +505,14 @@ function newestSave(profId) {
 // view (root: the list pane). Until then: placeholder icon, default color.
 let rowObserver = null;
 
-function watchRow(row, itemId) {
-  if (!validId(itemId) || !rowObserver) return;
-  row.dataset.item = itemId;
+function watchRow(row, ref) {
+  if (!validRef(ref) || !rowObserver) return;
+  row.dataset.item = ref;
   rowObserver.observe(row);
 }
 
 function rowSeen(row) {
-  const id = Number(row.dataset.item);
+  const id = refFromText(row.dataset.item);
   getItem(id).then((e) => {
     if (!e || !row.isConnected) return;
     showIcon(row.querySelector(".iconframe"), e, "small");
@@ -515,7 +531,7 @@ function buildRow(item, idx) {
   row.setAttribute("aria-selected", "false");
   row.tabIndex = -1;
   row.addEventListener("click", () => select(idx));
-  watchRow(row, item.rec.r.output);
+  watchRow(row, whRefOfRecipe(item.rec));
   return row;
 }
 
@@ -558,9 +574,10 @@ function renderDetail() {
   // The addon tip shows while Wowhead loads and when it has no data.
   const fallback = addonTipBox(rec);
   if (fallback) itemRow.appendChild(fallback);
-  withItem(rec.r.output, true, alive, (e) => {
+  const ref = whRefOfRecipe(rec);
+  withItem(ref, true, alive, (e) => {
     showIcon(bigIcon, e, "large");
-    const wt = wtipOf(rec.r.output);
+    const wt = wtipOf(ref);
     if (!wt) return;
     const wb = wowheadTipBox(wt);
     if (fallback) fallback.replaceWith(wb); else itemRow.appendChild(wb);
@@ -589,7 +606,7 @@ function renderDetail() {
         line.append(frame, el("span", "rtext", label));
       }
       box.appendChild(line);
-      withItem(iid, true, alive, (e) => showIcon(frame, e, "medium"));
+      if (validId(iid)) withItem(iid, true, alive, (e) => showIcon(frame, e, "medium"));
     }
     if (rec.r.incomplete) box.appendChild(el("div", "note", "Some reagents are unknown"));
   }

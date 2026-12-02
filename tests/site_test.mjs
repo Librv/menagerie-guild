@@ -14,13 +14,17 @@ const PNG_1X1 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPh
 const FAIL_URL = "https://wow.zamimg.com/images/wow/icons/small/inv_bracer_failme.jpg";
 // Wowhead Forever answers for the fixture items. Unknown ids answer 404, 2576
 // answers 200 with an error body, 2589 answers 500, ids 9000+ (long list) are
-// generic. Item 7000 holds the hostile tooltip parts.
+// generic. Item 7000 holds the hostile tooltip parts. Spells (recipes with no
+// output item) answer for 13937 only, the rest 404.
 const MACE_TIP = "<table><tr><td><!--nstart--><b class=\"q2\">Copper Mace</b><span class=\"q\"><br>Item Level 15</span><br>Binds when picked up<table width=\"100%\"><tr><td>One-Hand</td><th>Mace</th></tr></table></td></tr></table><table><tr><td><a href=\"javascript:alert(1)\">link</a> <img src=x onerror=\"window.__xss=1\"><script>window.__xss=1</script><span style=\"color:red;font-size:50px\">styled</span><div class=\"whtt-sellprice\">Sell Price: <span class=\"moneysilver\">15</span></div></td></tr></table>";
 const WH_ITEMS = {
   2851: { icon: "inv_bracer_failme", quality: 1, tooltip: '<table><tr><td><b class="q1">Copper Bracers</b><br>Two words here</td></tr></table>' },
   7000: { icon: "inv_mace_01", quality: 2, tooltip: MACE_TIP },
   2840: { icon: "inv_ingot_copper", quality: 1, tooltip: '<b class="q1">Copper Ingot</b>' },
   2320: { icon: "../x", quality: 1, tooltip: '<b class="q1">Coarse Thread</b>' },
+};
+const WH_SPELLS = {
+  13937: { icon: "spell_holy_greaterheal", quality: -1, tooltip: '<table><tr><td><b class="whtt-name">Enchant 2H Weapon - Greater Impact</b><br />5 sec cast</td></tr></table><table><tr><td><div class="q">Permanently enchant a two-handed melee weapon to do +7 damage.</div></td></tr></table>' },
 };
 function whAnswer(id) {
   if (id === 2589) return { code: 500, body: "boom" };
@@ -65,6 +69,11 @@ fs.writeFileSync(path.join(siteDir, "long.html"), indexHtml.replace(dataUrlMeta,
 
 fs.writeFileSync(path.join(siteDir, "bad.json"), JSON.stringify({ professions: { 1: "A" }, members: { m: { 1: { savedAt: 1, recipes: [5] } } }, recipes: { 5: { name: "R", reagents: [7, 8] } }, items: {} }));
 fs.writeFileSync(path.join(siteDir, "bad.html"), indexHtml.replace(dataUrlMeta, "$1bad.json$2"));
+// Spell-backed recipes (no output item). 13937 has an addon tip and the spell answers,
+// 14000 has an addon tip and the spell 404s, 15000 has the string id "s5" as output and reagent.
+fs.writeFileSync(path.join(siteDir, "spell.json"), JSON.stringify({ professions: { 1: "E" }, members: { m: { 1: { savedAt: 1795383147, recipes: [13937, 14000, 15000] } } },
+  recipes: { 13937: { name: "Ench A", tip: "Ench A\nAddon fallback line" }, 14000: { name: "Ench B", tip: "Ench B\nKept addon line" }, 15000: { name: "Hostile", output: "s5", reagents: [["s5", 1]] } }, items: {} }));
+fs.writeFileSync(path.join(siteDir, "spell.html"), indexHtml.replace(dataUrlMeta, "$1spell.json$2"));
 
 const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".json": "application/json" };
 let dataDelayMs = 0; // delays data.json responses, to type before the data arrives
@@ -155,6 +164,7 @@ async function main() {
   const requestUrls = [];
   const zamimgPaused = []; // icon requests caught by the Fetch interception
   const netherLog = []; // item ids asked of nether.wowhead.com, in order
+  const spellLog = []; // spell ids asked of nether.wowhead.com, in order
   const netherBad = []; // nether requests that are not on the /forever/ path
   const netherDelay = {}; // item id -> answer delay in ms (default 40)
   let netherPending = 0;
@@ -166,16 +176,19 @@ async function main() {
       // No icon request may reach the real host: answer each one locally.
       const { requestId, request } = msg.params;
       if (request.url.includes("nether.wowhead.com")) {
-        const m = request.url.match(/^https:\/\/nether\.wowhead\.com\/forever\/tooltip\/item\/(\d+)$/);
+        const m = request.url.match(/^https:\/\/nether\.wowhead\.com\/forever\/tooltip\/(item|spell)\/(\d+)$/);
         if (!m) {
           netherBad.push(request.url);
           S("Fetch.failRequest", { requestId, errorReason: "Failed" }).catch(() => {});
           return;
         }
-        const id = Number(m[1]);
-        netherLog.push(id);
+        const id = Number(m[2]);
+        const isSpell = m[1] === "spell";
+        (isSpell ? spellLog : netherLog).push(id);
         netherMax = Math.max(netherMax, ++netherPending);
-        const { code, body } = whAnswer(id);
+        const { code, body } = isSpell
+          ? (WH_SPELLS[id] ? { code: 200, body: JSON.stringify({ name: "n", ...WH_SPELLS[id] }) } : { code: 404, body: "" })
+          : whAnswer(id);
         setTimeout(() => {
           netherPending--;
           S("Fetch.fulfillRequest", { requestId, responseCode: code, responseHeaders: [{ name: "Content-Type", value: "application/json" }, { name: "Access-Control-Allow-Origin", value: "*" }], body: Buffer.from(body).toString("base64") })
@@ -267,7 +280,7 @@ async function main() {
   await waitFor(`document.querySelectorAll('#list .recipe').length > 0`, "initial render");
 
   // Tabs
-  eq("tabs sorted by name", await ev(`[...document.querySelectorAll('.tab')].map(e => e.textContent)`), ["Blacksmithing", "Tailoring", "Zy Empty", "Zz" + XSS]);
+  eq("tabs sorted by name", await ev(`[...document.querySelectorAll('.tab')].map(e => e.textContent)`), ["Blacksmithing", "Enchanting", "Tailoring", "Zy Empty", "Zz" + XSS]);
   eq("first tab selected by default", await selectedTabs(), ["Blacksmithing"]);
   eq("Blacksmithing recipes sorted", await names(), ["Copper Bracers", "Copper Mace", "Dual Thing"]);
   await clickTab("Tailoring");
@@ -380,6 +393,19 @@ async function main() {
   await waitFor(`${rowOf("Copper Bracers")}.querySelector('.icon-ph') !== null`, "failed icon swapped to placeholder");
   const failedRow = await rowIcon("Copper Bracers");
   check("image that fails to load is swapped for a placeholder in the same frame", failedRow.ph && failedRow.tag === "SPAN" && failedRow.size === "small" && failedRow.border, failedRow);
+  // A recipe with no output item (an enchant) takes icon and tip from the spell of its id
+  await clickTab("Enchanting");
+  await selectRow("Enchant 2H Weapon - Greater Impact");
+  await waitFor(`document.querySelector('#detail .tipbox .tipbody')?.textContent.includes('+7 damage')`, "spell tooltip box");
+  await idle();
+  const encRow = await rowIcon("Enchant 2H Weapon - Greater Impact");
+  const encHead = await headIcon();
+  eq("no output item: row and detail icon and the tip box come from the spell",
+    [[encRow.src, encRow.size], [encHead.src, encHead.size],
+      await ev(`[document.querySelector('#detail .tipbox .tiptitle').textContent, [...document.querySelectorAll('#detail .tipbox .tipbody > div')].map((d) => d.textContent)]`),
+      spellLog.includes(13937), netherLog.includes(13937)],
+    [[ICON("small", "spell_holy_greaterheal"), "small"], [ICON("large", "spell_holy_greaterheal"), "large"],
+      ["Enchant 2H Weapon - Greater Impact", ["5 sec cast", "Permanently enchant a two-handed melee weapon to do +7 damage."]], true, false]);
   await clickTab("Tailoring");
   await selectRow("Brown Linen Robe");
   await idle();
@@ -542,6 +568,7 @@ async function main() {
   await setSearch("  # ");
   eq("only empty terms matches everything", await names(), [
     "Copper Bracers", "Copper Mace", "Dual Thing",
+    "Enchant 2H Weapon - Greater Impact",
     "Bolt of Linen Cloth x2", "Brown Linen Robe", "Brown Linen Shirt", "Dual Thing", "Plain Thing", "Recipe 9999",
     "Evil " + XSS]);
   await setSearch("dual");
@@ -674,6 +701,31 @@ async function main() {
   await setSearch("");
   await idle();
   eq("a 500 answer is asked once, not again on re-render", [netherLog.slice(markFirst).filter((i) => i === 2589).length, netherLog.slice(markFail).includes(2589)], [1, false]);
+
+  // Spell-backed recipes: the spell tip replaces the addon tip, ids stay separate, a 404 keeps the addon tip, hostile ids ask for nothing.
+  await S("Page.navigate", { url: origin + "/spell.html" });
+  await waitFor(`document.querySelectorAll('#list .recipe').length > 0`, "spell page render");
+  await ev(`localStorage.clear()`);
+  const markItem = netherLog.length;
+  const markSpell = spellLog.length;
+  const errsBefore = consoleErrors.length;
+  await S("Page.navigate", { url: origin + "/spell.html" });
+  await waitFor(`document.querySelectorAll('#list .recipe').length > 0`, "spell page reload");
+  await selectRow("Ench A");
+  await waitFor(`document.querySelector('#detail .tipbox .tipbody')?.textContent.includes('+7 damage')`, "spell tip over the addon tip");
+  await idle();
+  eq("spell tip box replaces the addon tip, cache keys keep spell and item ids apart",
+    [await ev(`document.querySelector('#detail .tipbox').textContent.includes('Addon fallback')`),
+      await ev(`[localStorage.getItem('mng.wh.v1.s13937') !== null, localStorage.getItem('mng.wh.v1.13937') !== null]`)], [false, [true, false]]);
+  await selectRow("Ench B");
+  await idle();
+  const encB = await rowIcon("Ench B");
+  eq("spell 404: placeholder icon and the addon tip stay",
+    [encB.ph, await ev(`document.querySelector('#detail .tipbox').innerText`), spellLog.includes(14000)], [true, "Ench B\nKept addon line", true]);
+  await selectRow("Hostile");
+  await idle();
+  eq("string id s5 as output and reagent: no spell request, no item request, no error",
+    [spellLog.slice(markSpell).includes(5), netherLog.slice(markItem).includes(5), consoleErrors.slice(errsBefore)], [false, false, []]);
 
   // Malformed data.json: the error line shows, not a blank page
   await S("Page.navigate", { url: origin + "/bad.html" });
