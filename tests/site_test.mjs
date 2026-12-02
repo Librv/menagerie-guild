@@ -437,6 +437,9 @@ async function main() {
   const wide = await geo();
   check("1280x800: no page scroll, panes side by side", wide.sh <= wide.ih && wide.lr <= wide.dl && wide.lw > 0, wide);
   check("1280x800: search left of share box, same row", wide.sr <= wide.hl && wide.ht < wide.sb, wide);
+  const ver = await ev(`(() => { const v = document.getElementById('version').getBoundingClientRect(), t = document.querySelector('h1').getBoundingClientRect(), s = document.getElementById('share').getBoundingClientRect(); return {text: document.getElementById('version').textContent, vt: v.top, vr: v.right, vb: v.bottom, tt: t.top, tb: t.bottom, tr: t.right, sr: s.right, st: s.top}; })()`);
+  check("1280x800: version shown at the top right, in the title row",
+    /^v\d+\.\d+\.\d+$/.test(ver.text) && ver.vb <= ver.st && ver.vt < ver.tb && ver.vb > ver.tt && ver.vr > ver.tr && Math.abs(ver.vr - ver.sr) <= 1, ver);
   await S("Emulation.setDeviceMetricsOverride", { width: 600, height: 800, deviceScaleFactor: 1, mobile: false });
   const narrow = await geo();
   check("600px: panes stack", narrow.dt >= narrow.lb, narrow);

@@ -135,6 +135,8 @@ h2.group { margin: 0; padding: 4px 8px; color: var(--gold); font-size: 15px; fon
 .note, .dim { color: var(--dim); }
 .known { display: flex; justify-content: space-between; gap: 12px; padding: 1px 0; }
 .kdate { color: var(--dim); }
+.titlebar { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.version { color: var(--dim); font-size: 12px; }
 .share { min-width: 0; }
 .share p { margin: 0 0 4px; color: var(--detail); }
 .share-row { display: flex; gap: 6px; }
