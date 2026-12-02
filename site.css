@@ -70,16 +70,18 @@ h2.group { margin: 0; padding: 4px 8px; color: var(--gold); font-size: 15px; fon
   font-weight: 600;
 }
 .cathead:focus-visible { outline: 1px solid var(--gold); outline-offset: -1px; }
-.cathead .arrow { display: inline-block; width: 1em; }
+/* The glyph is centered in a 1em square, so the rotation for the folded state turns it in place. */
+.cathead .arrow { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 1em; height: 1em; line-height: 1; }
 .cathead[aria-expanded="false"] .arrow { transform: rotate(-90deg); }
 .cathead.sechead { margin-top: 10px; padding: 6px 8px; font-size: 16px; font-weight: 700; background: var(--stripe); border-top: 1px solid var(--gold); border-bottom: 1px solid var(--gold); }
 .cathead.sub { padding-left: 20px; }
 .catrows.sub .recipe { padding-left: 18px; }
-/* The counts of all headers (known, Not learned and its inner ones) stand in one column at
-   --countx from the left edge of the list. The right padding keeps the name out of that column. */
-.cathead { --countx: min(280px, calc(100% - 48px)); position: relative; padding-right: calc(100% - var(--countx) + 16px); }
+/* The counts of all headers (known, Not learned and its inner ones) stand left-aligned in one
+   column near the right edge of the list (room for 3 digits). The right padding keeps the name
+   out of that column. */
+.cathead { position: relative; padding-right: 64px; }
 .cathead .catname { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.cathead .catcount { position: absolute; left: var(--countx); top: 50%; transform: translateY(-50%); color: var(--dim); font-weight: 400; }
+.cathead .catcount { position: absolute; left: calc(100% - 48px); top: 50%; transform: translateY(-50%); color: #c8c8c8; font-weight: 400; font-variant-numeric: tabular-nums; }
 /* !important: the Wowhead stylesheet sets ".q1 { color: ... !important }" on the quality classes. */
 .recipe.unknown .rname { color: var(--dim) !important; }
 .recipe.unknown .iconframe { opacity: 0.5; }
