@@ -1,0 +1,151 @@
+:root {
+  --bg: #0d0d12;
+  --border: #666673;
+  --divider: #666673cc;
+  --text: #ffffff;
+  --dim: #808080;
+  --detail: #bfbfbf;
+  --gold: #ffd100;
+  --stripe: rgba(255, 255, 255, 0.035);
+  --hover: rgba(255, 255, 255, 0.08);
+  --selected: rgba(255, 255, 255, 0.12);
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 15px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+#app { height: 100vh; height: 100dvh; display: flex; flex-direction: column; gap: 6px; padding: 24px; }
+h1 { margin: 0; color: var(--gold); font-size: 18px; font-weight: 600; }
+input, button {
+  background: #16161d;
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 0;
+  padding: 5px 10px;
+  font: inherit;
+}
+.toprow { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; align-items: end; }
+#search { width: 100%; min-width: 0; }
+button { cursor: pointer; }
+button:hover { background: var(--hover); }
+.tabs { display: flex; flex-wrap: wrap; gap: 4px; }
+.tab { padding: 4px 12px; }
+.tab[aria-pressed="true"] { color: var(--gold); border-bottom-color: var(--gold); }
+.profline { color: var(--detail); border-bottom: 1px solid var(--divider); padding-bottom: 4px; }
+.error { color: #ff8a80; border: 1px solid #7a2e28; padding: 4px 8px; }
+.panes { flex: 1; min-height: 0; display: flex; }
+.pane { border: 1px solid var(--border); overflow-y: auto; min-height: 0; }
+.list { flex: 0 0 var(--list-w, 35%); min-width: 200px; }
+.splitter { flex: none; width: 6px; position: relative; cursor: col-resize; touch-action: none; }
+.splitter::after { content: ""; position: absolute; top: 0; bottom: 0; left: 2px; width: 1px; background: transparent; }
+.splitter:hover::after, .splitter:focus-visible::after, .splitter.dragging::after { background: var(--gold); }
+.splitter:focus-visible { outline: none; }
+body.resizing { user-select: none; cursor: col-resize; }
+.detail { flex: 1; min-width: 0; padding: 8px 12px; }
+h2.group { margin: 0; padding: 4px 8px; color: var(--gold); font-size: 15px; font-weight: 600; border-bottom: 1px solid var(--divider); }
+.recipe {
+  display: block;
+  width: 100%;
+  text-align: left;
+  border: 0;
+  background: transparent;
+  padding: 4px 8px 4px 6px;
+  border-left: 2px solid transparent;
+}
+.recipe:nth-of-type(even) { background: var(--stripe); }
+.recipe:hover { background: var(--hover); }
+.recipe[aria-selected="true"] { background: var(--selected); border-left-color: var(--gold); color: #ffffff; font-weight: 700; }
+.recipe:focus-visible { outline: 1px solid var(--gold); outline-offset: -1px; }
+.nomatch, .empty { color: var(--dim); padding: 8px; }
+.dname { margin: 0 0 8px; color: #ffffff; font-size: 28px; line-height: 1.2; font-weight: 400; }
+.itemrow { display: flex; align-items: flex-start; gap: 6px; margin: 0 0 10px; }
+/* Icon frame as on Wowhead: the icon image at its native size, with a border
+   image drawn over it. Sizes: small 26px (18px icon), medium 44px (36px),
+   large 68px (56px). */
+.iconframe { position: relative; display: inline-block; flex: none; vertical-align: middle; }
+.iconframe .icon { position: absolute; z-index: 5; display: block; background: #1b1b24; }
+.iconborder { position: absolute; left: 0; top: 0; z-index: 10; background: no-repeat; }
+.f-small { width: 26px; height: 26px; }
+.f-small .icon { width: 18px; height: 18px; left: 4px; top: 4px; border-radius: 2px; }
+.f-small .iconborder { width: 26px; height: 26px; background-image: url("https://wow.zamimg.com/images/Icon/small/border/default.png"); }
+.f-medium { width: 44px; height: 44px; }
+.f-medium .icon { width: 36px; height: 36px; left: 4px; top: 4px; border-radius: 4px; }
+.f-medium .iconborder { width: 44px; height: 44px; background-image: url("https://wow.zamimg.com/images/Icon/medium/border/default.png"); }
+.f-large { width: 68px; height: 68px; }
+.f-large .icon { width: 56px; height: 56px; left: 6px; top: 6px; border-radius: 4px; }
+.f-large .iconborder { width: 68px; height: 68px; background-image: url("https://wow.zamimg.com/images/Icon/large/border/default.png"); }
+.icon-ph::after { content: "?"; position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: var(--dim); font-size: 11px; font-weight: 400; line-height: 1; }
+.f-medium .icon-ph::after { font-size: 18px; }
+.f-large .icon-ph::after { font-size: 26px; }
+.recipe .iconframe { margin-right: 6px; }
+/* Item quality classes q0..q10 set --q: used for the tooltip title and the list names. */
+.q0 { --q: #9d9d9d; }
+.q1 { --q: #ffffff; }
+.q2 { --q: #1eff00; }
+.q3 { --q: #0070dd; }
+.q4 { --q: #a335ee; }
+.q5 { --q: #ff8000; }
+.q6 { --q: #e6cc80; }
+.q7, .q8 { --q: #00ccff; }
+.q9 { --q: #71d5ff; }
+.q10 { --q: #ff4040; }
+.rname { color: var(--q, inherit); }
+/* Item tooltip in the Wowhead style: Wowhead font stack, box from the Wowhead tooltip image, white text, colored lines. */
+.tipbox {
+  width: fit-content; max-width: 360px; margin: 0; padding: 4px 8px 2px 5px;
+  border: 4px solid transparent;
+  border-image: url("https://wow.zamimg.com/images/wow/tooltip.png") 4 fill / 4px stretch;
+  font-family: Verdana, "Open Sans", Arial, "Helvetica Neue", Helvetica, sans-serif;
+  color: #ffffff; white-space: pre-line;
+}
+.tiptitle { color: var(--q, #ffffff); font-size: 16px; line-height: 21px; font-weight: 400; margin-bottom: 1px; }
+.tipbody { font-size: 14px; line-height: 19px; }
+.tl:empty { height: 0.6em; }
+/* Wowhead tooltip: classes are the whitelisted Wowhead ones with a w- prefix. */
+.w-q { color: #ffd100; }
+.w-q0 { color: #9d9d9d; }
+.w-q1 { color: #ffffff; }
+.w-q2 { color: #1eff00; }
+.w-q3 { color: #0070dd; }
+.w-q4 { color: #a335ee; }
+.w-q5 { color: #ff8000; }
+.w-q6 { color: #e5cc80; }
+.w-q7, .w-q8 { color: #00ccff; }
+.w-q9 { color: #71d5ff; }
+.w-q10 { color: #ff4040; }
+.w-indent { padding-left: 0.6em; }
+.w-moneygold, .w-moneysilver, .w-moneycopper { display: inline-block; padding-right: 15px; color: #ffffff; background: no-repeat right center; }
+.w-moneygold { background-image: url("https://wow.zamimg.com/images/icons/money-gold.gif"); }
+.w-moneysilver { background-image: url("https://wow.zamimg.com/images/icons/money-silver.gif"); }
+.w-moneycopper { background-image: url("https://wow.zamimg.com/images/icons/money-copper.gif"); }
+.wrow { display: flex; justify-content: space-between; gap: 12px; }
+.wr { text-align: right; }
+.tl-green { color: #1aff1a; }
+.tl-gold { color: #ffd100; }
+.tl-blue { color: #66bbff; }
+.tl-transmog { color: #ff80ff; }
+.section { margin: 10px 0 4px; color: var(--gold); font-size: 13px; font-weight: 600; border-bottom: 1px solid var(--divider); }
+.rlink { display: flex; align-items: center; gap: 10px; color: inherit; text-decoration: none; }
+.rlink:hover .rtext { text-decoration: underline; }
+.reagent { display: flex; align-items: center; gap: 10px; margin: 0 1px 8px; color: #bfbfbf; font-size: 15px; }
+.note, .dim { color: var(--dim); }
+.known { display: flex; justify-content: space-between; gap: 12px; padding: 1px 0; }
+.kdate { color: var(--dim); }
+.share { min-width: 0; }
+.share p { margin: 0 0 4px; color: var(--detail); }
+.share-row { display: flex; gap: 6px; }
+#share-line { flex: 1; min-width: 0; font: 12px ui-monospace, Consolas, monospace; }
+@media (max-width: 700px) {
+  #app { padding: 12px; }
+  #app { height: auto; min-height: 100vh; min-height: 100dvh; }
+  .panes { flex-direction: column; flex: none; }
+  .list { flex: none; min-width: 0; max-height: 45vh; }
+  .splitter { display: none; }
+  .detail { flex: none; }
+  .toprow { grid-template-columns: 1fr; }
+  }
+.sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }

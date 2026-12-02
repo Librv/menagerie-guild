@@ -1,0 +1,889 @@
+"use strict";
+
+// Config of Wowhead's tooltip widget (tooltips.js). It must be set before that
+// script loads, so site.js loads first (a script in the page would need an
+// inline CSP exception).
+window.whTooltips = { colorLinks: false, iconizeLinks: false, renameLinks: false };
+
+// The in-game paste line. Its length must stay <= 255 (chat line limit). Now 248.
+const SHARE_LINE = '/run local n,m=0,"" for _,i in ipairs(C_TradeSkillUI.GetAllRecipeIDs()) do if C_TradeSkillUI.GetRecipeInfo(i).learned then n=n+1 m=m..i.."," end end m=n..":"..m for i=1,#m,250 do C_ChatInfo.SendAddonMessage("MngH1Ash40B",m:sub(i,i+249),"GUILD") end';
+
+const $ = (id) => document.getElementById(id);
+
+let data = null;
+let currentTab = null; // profession ID string
+let query = "";
+let visible = []; // [{prof, rec}] in list order
+let selected = -1; // index into visible
+
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
+
+// In-game tooltip line colors. The saved tips are plain text, so the color
+// comes from the line text.
+function tipLineClass(line) {
+  if (/^(Use|Equip|Chance on hit):/.test(line)) return "tl tl-green";
+  if (/^".*"$/.test(line.trim())) return "tl tl-gold";
+  if (line === "Crafting Reagent") return "tl tl-blue";
+  if (/^You haven't collected this appearance/.test(line)) return "tl tl-transmog";
+  return "tl";
+}
+
+// Wowhead tooltip (html from nether.wowhead.com, see the Wowhead data module
+// below). The html is never put into the page: DOMParser makes an inert document (no script runs, no image
+// loads), and the walk below builds NEW elements from it. Only text is copied
+// (as text nodes), and only the whitelisted classes are kept.
+const WCLASS = /^(?:q|q(?:10|[0-9])|moneygold|moneysilver|moneycopper|indent)$/;
+const WCOLOR = /^q(?:10|[0-9])?$/;
+const WSKIP = new Set(["SCRIPT", "STYLE", "IMG", "SVG", "IFRAME", "OBJECT", "EMBED", "VIDEO", "AUDIO", "CANVAS", "TEMPLATE", "NOSCRIPT", "LINK", "META", "TITLE", "HEAD"]);
+const WBLOCK = new Set(["TABLE", "TBODY", "THEAD", "TFOOT", "TR", "TD", "TH", "DIV", "P", "UL", "OL", "LI", "H1", "H2", "H3", "H4", "H5", "H6"]);
+const wtipCache = new Map(); // item id -> {lines}, or null when it has no usable tooltip
+
+// Active whitelisted classes of an element on top of the inherited ones. A
+// quality color class replaces the inherited one.
+function wClasses(e, inherited) {
+  let out = inherited;
+  for (const c of e.classList || []) {
+    if (!WCLASS.test(c) || out.includes(c)) continue;
+    out = WCOLOR.test(c) ? out.filter((x) => !WCOLOR.test(x)).concat(c) : out.concat(c);
+  }
+  return out;
+}
+
+// Parse the html into lines: {segs: [{t, c}], right: [{t, c}] | null, cls}.
+// `right` is the second column of a two-column row.
+function parseWowhead(html) {
+  const doc = new DOMParser().parseFromString(html, "text/html");
+  let lines = [];
+  let cur = [];
+  let blockCls = "";
+  const trim = (segs) => {
+    if (segs.length) segs[0].t = segs[0].t.trimStart();
+    if (segs.length) segs[segs.length - 1].t = segs[segs.length - 1].t.trimEnd();
+    for (let i = segs.length - 1; i > 0; i--) {
+      if (segs[i - 1].t.endsWith(" ") && segs[i].t.startsWith(" ")) segs[i].t = segs[i].t.slice(1);
+    }
+    return segs.filter((s) => s.t !== "");
+  };
+  // Ends the current line. An empty line is kept only for a <br> (force).
+  const push = (force) => {
+    const segs = trim(cur);
+    cur = [];
+    if (segs.length || force) lines.push({ segs, right: null, cls: blockCls });
+  };
+  const cellSegs = (cell, cls) => {
+    const savedLines = lines;
+    const savedCur = cur;
+    lines = [];
+    cur = [];
+    walk(cell, wClasses(cell, cls));
+    push(false);
+    const segs = [];
+    for (const l of lines) {
+      if (segs.length) segs.push({ t: " ", c: "" });
+      segs.push(...l.segs);
+    }
+    lines = savedLines;
+    cur = savedCur;
+    return segs;
+  };
+  function walk(node, cls) {
+    for (const n of node.childNodes) {
+      if (n.nodeType === 3) {
+        const t = n.nodeValue.replace(/\s+/g, " ");
+        if (t) cur.push({ t, c: cls.join(" ") });
+        continue;
+      }
+      if (n.nodeType !== 1 || WSKIP.has(n.tagName)) continue;
+      if (n.tagName === "BR") {
+        push(true);
+      } else if (n.tagName === "TR" && n.children.length === 2 &&
+          [...n.children].map((c) => c.tagName).sort().join() === "TD,TH") {
+        push(false);
+        const [a, b] = n.children;
+        lines.push({ segs: cellSegs(a, cls), right: cellSegs(b, cls), cls: blockCls });
+      } else if (WBLOCK.has(n.tagName)) {
+        push(false);
+        const saved = blockCls;
+        blockCls = [...n.classList].filter((c) => WCLASS.test(c) && !WCOLOR.test(c)).join(" ");
+        walk(n, wClasses(n, cls));
+        push(false);
+        blockCls = saved;
+      } else {
+        walk(n, wClasses(n, cls));
+      }
+    }
+  }
+  walk(doc.body, []);
+  push(false);
+  const empty = (l) => !l.segs.length && !l.right;
+  while (lines.length && empty(lines[0])) lines.shift();
+  while (lines.length && empty(lines[lines.length - 1])) lines.pop();
+  return { lines };
+}
+
+// Parsed Wowhead tooltip of an item, cached after the first parse. Null when
+// the item is not in the memory cache (not fetched yet, or Wowhead has no data
+// for it) or has no tooltip.
+function wtipOf(itemId) {
+  const it = itemId !== undefined ? whMem.get(itemId) : null;
+  if (!it || !it.tooltip) return null;
+  if (!wtipCache.has(itemId)) {
+    const m = parseWowhead(it.tooltip);
+    wtipCache.set(itemId, m.lines.length ? m : null);
+  }
+  return wtipCache.get(itemId);
+}
+
+const wClassNames = (c) => c.split(" ").filter((x) => x).map((x) => "w-" + x).join(" ");
+
+function appendSegs(parent, segs) {
+  for (const s of segs) {
+    parent.appendChild(s.c ? el("span", wClassNames(s.c), s.t) : document.createTextNode(s.t));
+  }
+}
+
+function wowheadTipBox(m) {
+  const tb = el("div", "tipbox");
+  const body = el("div", "tipbody");
+  m.lines.forEach((l, i) => {
+    const line = el("div", "tl " + wClassNames(l.cls));
+    if (l.right) {
+      line.classList.add("wrow");
+      const left = el("span", "wl");
+      const right = el("span", "wr");
+      appendSegs(left, l.segs);
+      appendSegs(right, l.right);
+      line.append(left, right);
+    } else {
+      appendSegs(line, l.segs);
+    }
+    if (i === 0 && !l.right) {
+      line.className = "tiptitle";
+      tb.appendChild(line);
+    } else {
+      body.appendChild(line);
+    }
+  });
+  if (body.children.length) tb.appendChild(body);
+  return tb;
+}
+
+// Wowhead data module. Each visitor's browser fetches the Forever (WoW Forever)
+// tooltip data of an item from nether.wowhead.com, the same host Wowhead's own
+// widget uses. There is no fetch at publish time. An entry is
+// {icon, quality, tooltip}; null means Wowhead has no data for the item.
+const WH_URL = "https://nether.wowhead.com/forever/tooltip/item/";
+const WH_PREFIX = "mng.wh.v1.";
+const WH_TTL = 7 * 24 * 3600 * 1000;
+const WH_MISSING_TTL = 24 * 3600 * 1000;
+const WH_MAX_TIP = 20000; // bytes
+const WH_CONCURRENCY = 6;
+const whMem = new Map(); // item id -> entry or null (known missing)
+const whInflight = new Map(); // item id -> promise
+const whQueue = []; // jobs not started yet
+const whQueued = new Map(); // item id -> its job in whQueue
+const whFailed = new Map(); // item id -> time of the last network/5xx failure
+const WH_RETRY_MS = 60 * 1000; // no new request for a failed id before this
+let whActive = 0;
+
+const ICON_NAME = /^[a-z0-9_-]+$/;
+const validId = (id) => Number.isInteger(id) && id > 0 && id < 1e9;
+// Wowhead quality classes go up to 10 (the addon's own range is 0..8, see qualityClass).
+const validQuality = (q) => Number.isInteger(q) && q >= 0 && q <= 10;
+
+// Checks outside data (a response or a stored value). Null for an error or a
+// value that is not an object; an invalid field is dropped, not trusted.
+function whSanitize(j) {
+  if (!isObj(j) || j.error) return null;
+  return {
+    icon: typeof j.icon === "string" && ICON_NAME.test(j.icon) ? j.icon : "",
+    quality: validQuality(j.quality) ? j.quality : null,
+    tooltip: typeof j.tooltip === "string" && new TextEncoder().encode(j.tooltip).length <= WH_MAX_TIP ? j.tooltip : "",
+  };
+}
+
+// A stored value must have exactly the shape whSanitize makes: any wrong-typed
+// field means the entry is corrupt.
+function whStored(v) {
+  return isObj(v) &&
+    typeof v.icon === "string" && (v.icon === "" || ICON_NAME.test(v.icon)) &&
+    (v.quality === null || validQuality(v.quality)) &&
+    typeof v.tooltip === "string" && new TextEncoder().encode(v.tooltip).length <= WH_MAX_TIP;
+}
+
+// Stored entry: undefined when absent, expired or corrupt (a corrupt or expired
+// entry is removed).
+function whRead(id) {
+  try {
+    const key = WH_PREFIX + id;
+    const raw = localStorage.getItem(key);
+    if (raw === null) return undefined;
+    let o = null;
+    try { o = JSON.parse(raw); } catch (e) { /* corrupt: dropped below */ }
+    const ok = isObj(o) && Number.isFinite(o.t) && (o.v === null || whStored(o.v));
+    if (ok && Date.now() - o.t >= 0 && Date.now() - o.t < (o.v === null ? WH_MISSING_TTL : WH_TTL)) {
+      return o.v;
+    }
+    localStorage.removeItem(key);
+  } catch (e) { /* storage blocked */ }
+  return undefined;
+}
+
+// On a quota error, drop the older half of the stored entries.
+function whPrune() {
+  const found = [];
+  for (let i = 0; i < localStorage.length; i++) {
+    const k = localStorage.key(i);
+    if (!k || !k.startsWith(WH_PREFIX)) continue;
+    let t = 0;
+    try { t = Number(JSON.parse(localStorage.getItem(k)).t) || 0; } catch (e) { /* corrupt: oldest */ }
+    found.push({ k, t });
+  }
+  found.sort((a, b) => a.t - b.t);
+  for (const f of found.slice(0, Math.max(1, Math.ceil(found.length / 2)))) localStorage.removeItem(f.k);
+}
+
+function whWrite(id, entry) {
+  const value = JSON.stringify({ t: Date.now(), v: entry });
+  try {
+    try {
+      localStorage.setItem(WH_PREFIX + id, value);
+    } catch (e) {
+      whPrune();
+      localStorage.setItem(WH_PREFIX + id, value);
+    }
+  } catch (e) { /* storage blocked or full: the entry is just not kept */ }
+}
+
+// Entry from memory or storage; undefined when unknown.
+function whLookup(id) {
+  if (whMem.has(id)) return whMem.get(id);
+  const stored = whRead(id);
+  if (stored !== undefined) whMem.set(id, stored);
+  return stored;
+}
+
+function whPump() {
+  while (whActive < WH_CONCURRENCY && whQueue.length) {
+    whActive++;
+    whQueue.shift()();
+  }
+}
+
+// Runs task with at most WH_CONCURRENCY at a time. A failed task gives
+// undefined. The job of a waiting id is kept in whQueued, so whPromote can move it.
+function whSchedule(id, task, urgent) {
+  return new Promise((resolve) => {
+    const run = () => {
+      whQueued.delete(id);
+      task().then(resolve, () => resolve(undefined)).finally(() => { whActive--; whPump(); });
+    };
+    whQueued.set(id, run);
+    if (urgent) whQueue.unshift(run); else whQueue.push(run);
+    whPump();
+  });
+}
+
+// Moves an id that still waits in the queue to the front.
+function whPromote(id) {
+  const run = whQueued.get(id);
+  const i = run ? whQueue.indexOf(run) : -1;
+  if (i > 0) {
+    whQueue.splice(i, 1);
+    whQueue.unshift(run);
+  }
+}
+
+async function whRequest(id) {
+  const res = await fetch(WH_URL + id, { credentials: "omit", referrerPolicy: "no-referrer" });
+  if (res.status === 404) return null;
+  if (!res.ok) throw new Error("HTTP " + res.status);
+  return whSanitize(await res.json());
+}
+
+// Resolves to the entry, or null when Wowhead has no data or the request
+// failed. Only an answer is cached: a network or 5xx error is not, so a later
+// call may try again, but not within WH_RETRY_MS (kept in memory only, so a
+// re-render does not fire the same failing request again). `urgent` jumps the
+// queue, also for an id that already waits in it.
+function getItem(id, urgent) {
+  if (!validId(id)) return Promise.resolve(null);
+  const known = whLookup(id);
+  if (known !== undefined) return Promise.resolve(known);
+  if (whInflight.has(id)) {
+    if (urgent) whPromote(id);
+    return whInflight.get(id);
+  }
+  if (whFailed.has(id)) {
+    if (Date.now() - whFailed.get(id) < WH_RETRY_MS) return Promise.resolve(null);
+    whFailed.delete(id);
+  }
+  const p = whSchedule(id, () => whRequest(id), urgent).then((entry) => {
+    whInflight.delete(id);
+    if (entry === undefined) {
+      whFailed.set(id, Date.now());
+      return null;
+    }
+    whMem.set(id, entry);
+    whWrite(id, entry);
+    return entry;
+  });
+  whInflight.set(id, p);
+  return p;
+}
+
+// Calls cb(entry) with the entry of an item (null: no data). Synchronous when
+// it is already known. `alive` is checked before a late call.
+function withItem(id, urgent, alive, cb) {
+  if (!validId(id)) return;
+  const known = whLookup(id);
+  if (known !== undefined) { cb(known); return; }
+  getItem(id, urgent).then((e) => { if (alive()) cb(e); });
+}
+
+const whClass = (e) => (e && validQuality(e.quality) ? "q" + e.quality : "");
+
+const byName = (a, b) => a.name.localeCompare(b.name);
+const isObj = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+const pad = (n) => String(n).padStart(2, "0");
+
+function recipeInfo(id) {
+  const r = data.recipes[id];
+  const name = r && r.name ? r.name : "Recipe " + id;
+  return { id, name, r: r || {} };
+}
+
+function itemName(id) {
+  const it = data.items[id];
+  return it && it.name ? it.name : "Item " + id;
+}
+
+// Quality (0 Poor .. 8 as the addon exports it) of the addon item as a class
+// q0..q8 that sets --q in the CSS. Wowhead's own classes go up to 10. Only the fallback tip box (no Wowhead data) uses it. A missing or
+// invalid value gives no class, so the neutral colors apply.
+function qualityClass(itemId) {
+  const it = itemId !== undefined ? data.items[itemId] : null;
+  const q = it ? it.quality : undefined;
+  return Number.isInteger(q) && q >= 0 && q <= 8 ? "q" + q : "";
+}
+
+// Wowhead icon sizes: the image is drawn at its native size inside a frame
+// that adds the border image around it (see .iconframe in the CSS).
+const ICON_SIZES = ["small", "medium", "large"];
+
+// Icon in a Wowhead style frame. `size` is small, medium or large. An empty or
+// invalid name, or an image that fails to load, gives a placeholder of the
+// same size inside the same frame.
+function iconFrame(name, size) {
+  if (!ICON_SIZES.includes(size)) throw new Error("bad icon size " + size);
+  const frame = el("span", "iconframe f-" + size);
+  const border = el("span", "iconborder");
+  border.setAttribute("aria-hidden", "true");
+  const ph = () => el("span", "icon icon-ph");
+  if (!ICON_NAME.test(name)) {
+    frame.append(ph(), border);
+    return frame;
+  }
+  const img = document.createElement("img");
+  img.className = "icon";
+  img.alt = "";
+  img.loading = "lazy";
+  img.decoding = "async";
+  img.referrerPolicy = "no-referrer";
+  img.addEventListener("error", () => img.replaceWith(ph()), { once: true });
+  img.src = "https://wow.zamimg.com/images/wow/icons/" + size + "/" + name + ".jpg";
+  frame.append(img, border);
+  return frame;
+}
+
+// Swaps a placeholder frame for the icon of an entry.
+function showIcon(frame, entry, size) {
+  if (entry && entry.icon) frame.replaceWith(iconFrame(entry.icon, size));
+}
+
+function tipOf(r) {
+  const out = r.output !== undefined ? data.items[r.output] : null;
+  if (out && out.tip) return out.tip;
+  return r.tip || "";
+}
+
+function professionList() {
+  return Object.keys(data.professions)
+    .map((id) => ({ id, name: data.professions[id] }))
+    .sort(byName);
+}
+
+// Recipes known by anyone in a profession, with who knows each.
+function recipesOf(profId) {
+  const map = new Map();
+  for (const member of Object.keys(data.members)) {
+    const m = data.members[member];
+    const p = isObj(m) ? m[profId] : null;
+    if (!isObj(p)) continue;
+    for (const rid of Array.isArray(p.recipes) ? p.recipes : []) {
+      if (!map.has(rid)) map.set(rid, []);
+      map.get(rid).push({ name: member, savedAt: p.savedAt });
+    }
+  }
+  return [...map.entries()]
+    .map(([rid, knownBy]) => {
+      const info = recipeInfo(rid);
+      knownBy.sort(byName);
+      return { ...info, knownBy };
+    })
+    .sort(byName);
+}
+
+// Same rules as the addon search: "name part #term #term".
+function parseQuery(q) {
+  q = q.toLowerCase();
+  const parts = q.split("#");
+  return {
+    name: parts[0].trim(),
+    terms: parts.slice(1).map((t) => t.trim()).filter((t) => t),
+  };
+}
+
+function matches(rec, pq) {
+  if (pq.name && !rec.name.toLowerCase().includes(pq.name)) return false;
+  if (!pq.terms.length) return true;
+  // # terms match the addon tip text only: the same result whether or not
+  // Wowhead data has been fetched yet.
+  const tip = tipOf(rec.r).toLowerCase();
+  return pq.terms.every((t) => tip.includes(t));
+}
+
+const dd = (ts) => {
+  if (!Number.isFinite(ts)) return "?";
+  const d = new Date(ts * 1000);
+  return pad(d.getDate()) + "/" + pad(d.getMonth() + 1);
+};
+
+const ddmmyyyy = (ts) => {
+  if (!Number.isFinite(ts)) return "?";
+  const d = new Date(ts * 1000);
+  return pad(d.getDate()) + "/" + pad(d.getMonth() + 1) + "/" + d.getFullYear();
+};
+
+// Newest savedAt of any member for one profession.
+function newestSave(profId) {
+  let max = 0;
+  for (const m of Object.values(data.members)) {
+    if (!isObj(m)) continue;
+    for (const [pid, p] of Object.entries(m)) {
+      if (!isObj(p)) continue;
+      if (pid === profId && Number.isFinite(p.savedAt) && p.savedAt > max) max = p.savedAt;
+    }
+  }
+  return max;
+}
+
+// Rows get their icon and name color from Wowhead only when they scroll into
+// view (root: the list pane). Until then: placeholder icon, default color.
+let rowObserver = null;
+
+function watchRow(row, itemId) {
+  if (!validId(itemId) || !rowObserver) return;
+  row.dataset.item = itemId;
+  rowObserver.observe(row);
+}
+
+function rowSeen(row) {
+  const id = Number(row.dataset.item);
+  getItem(id).then((e) => {
+    if (!e || !row.isConnected) return;
+    showIcon(row.querySelector(".iconframe"), e, "small");
+    const c = whClass(e);
+    if (c) row.querySelector(".rname").classList.add(c);
+  });
+}
+
+function buildRow(item, idx) {
+  const row = el("button", "recipe");
+  row.appendChild(iconFrame("", "small"));
+  row.appendChild(el("span", "rname", item.rec.name + (item.rec.r.outputQty > 1 ? " x" + item.rec.r.outputQty : "")));
+  row.type = "button";
+  row.setAttribute("role", "option");
+  row.dataset.idx = idx;
+  row.setAttribute("aria-selected", "false");
+  row.tabIndex = -1;
+  row.addEventListener("click", () => select(idx));
+  watchRow(row, item.rec.r.output);
+  return row;
+}
+
+// Addon tip box (plain text lines), the fallback when Wowhead has no data.
+function addonTipBox(rec) {
+  const tip = tipOf(rec.r);
+  if (!tip) return null;
+  const lines = tip.split("\n");
+  const first = lines.findIndex((l) => l.trim() !== "");
+  if (first < 0) return null;
+  const outTip = rec.r.output !== undefined ? data.items[rec.r.output] : null;
+  const tb = el("div", "tipbox " + (outTip && outTip.tip ? qualityClass(rec.r.output) : ""));
+  tb.appendChild(el("div", "tiptitle", lines[first]));
+  if (lines.length > first + 1) {
+    const body = el("div", "tipbody");
+    for (const l of lines.slice(first + 1)) body.appendChild(el("div", tipLineClass(l), l));
+    tb.appendChild(body);
+  }
+  return tb;
+}
+
+let detailToken = 0; // a late Wowhead answer is ignored when the detail changed
+
+function renderDetail() {
+  const box = $("detail");
+  box.textContent = "";
+  const token = ++detailToken;
+  const alive = () => token === detailToken;
+  const item = visible[selected];
+  if (!item) {
+    box.appendChild(el("div", "empty", "No recipe selected"));
+    return;
+  }
+  const { rec } = item;
+  box.appendChild(el("h2", "dname", rec.name));
+  const itemRow = el("div", "itemrow");
+  const bigIcon = iconFrame("", "large");
+  itemRow.appendChild(bigIcon);
+  box.appendChild(itemRow);
+  // The addon tip shows while Wowhead loads and when it has no data.
+  const fallback = addonTipBox(rec);
+  if (fallback) itemRow.appendChild(fallback);
+  withItem(rec.r.output, true, alive, (e) => {
+    showIcon(bigIcon, e, "large");
+    const wt = wtipOf(rec.r.output);
+    if (!wt) return;
+    const wb = wowheadTipBox(wt);
+    if (fallback) fallback.replaceWith(wb); else itemRow.appendChild(wb);
+  });
+  box.appendChild(el("h3", "section", "Reagents:"));
+  if (!data.recipes[rec.id]) {
+    box.appendChild(el("div", "dim", "No recipe data"));
+  } else {
+    for (const [iid, n] of rec.r.reagents || []) {
+      const line = el("div", "reagent");
+      const label = n + "x " + itemName(iid);
+      const frame = iconFrame("", "medium");
+      if (validId(iid)) {
+        // Wowhead's widget (tooltips.js) shows its floating tooltip for this link.
+        const a = el("a", "rlink");
+        a.href = "https://www.wowhead.com/forever/item=" + iid;
+        a.dataset.wowhead = "item=" + iid + "&domain=forever";
+        // The widget anchors to the element box unless the link is display:inline.
+        // This one is a flex box (icon + text), so ask for cursor mode explicitly.
+        a.dataset.tooltipMode = "cursor";
+        a.target = "_blank";
+        a.rel = "noopener noreferrer";
+        a.append(frame, el("span", "rtext", label));
+        line.appendChild(a);
+      } else {
+        line.append(frame, el("span", "rtext", label));
+      }
+      box.appendChild(line);
+      withItem(iid, true, alive, (e) => showIcon(frame, e, "medium"));
+    }
+    if (rec.r.incomplete) box.appendChild(el("div", "note", "Some reagents are unknown"));
+  }
+  box.appendChild(el("h3", "section", "Known by:"));
+  for (const k of rec.knownBy) {
+    const line = el("div", "known");
+    line.appendChild(el("span", "kname", k.name));
+    line.appendChild(el("span", "kdate", dd(k.savedAt)));
+    box.appendChild(line);
+  }
+}
+
+// Scroll only the list pane, never the page.
+function scrollRowIntoView(row) {
+  const list = $("list");
+  const lr = list.getBoundingClientRect();
+  const rr = row.getBoundingClientRect();
+  if (rr.top < lr.top) list.scrollTop -= lr.top - rr.top;
+  else if (rr.bottom > lr.bottom) list.scrollTop += rr.bottom - lr.bottom;
+}
+
+function select(idx, focus, scroll) {
+  selected = idx;
+  for (const row of $("listbox").querySelectorAll(".recipe")) {
+    const on = Number(row.dataset.idx) === idx;
+    row.setAttribute("aria-selected", on ? "true" : "false");
+    row.tabIndex = on ? 0 : -1;
+    if (on) {
+      if (scroll) scrollRowIntoView(row);
+      if (focus) row.focus({ preventScroll: true });
+    }
+  }
+  renderDetail();
+}
+
+function renderTabs() {
+  const nav = $("tabs");
+  if (!nav.children.length) {
+    for (const p of professionList()) {
+      const b = el("button", "tab", p.name);
+      b.type = "button";
+      b.dataset.prof = p.id;
+      b.addEventListener("click", () => {
+        currentTab = p.id;
+        query = "";
+        $("search").value = "";
+        render();
+      });
+      nav.appendChild(b);
+    }
+  }
+  // Update in place so a focused tab keeps focus.
+  for (const b of nav.children) {
+    b.setAttribute("aria-pressed", !query.trim() && b.dataset.prof === currentTab ? "true" : "false");
+  }
+}
+
+function renderList() {
+  const list = $("list");
+  const box = $("listbox");
+  if (rowObserver) rowObserver.disconnect();
+  rowObserver = new IntersectionObserver((entries) => {
+    for (const en of entries) {
+      if (!en.isIntersecting) continue;
+      rowObserver.unobserve(en.target);
+      rowSeen(en.target);
+    }
+  }, { root: list });
+  box.textContent = "";
+  visible = [];
+  if (query.trim()) {
+    const pq = parseQuery(query);
+    for (const p of professionList()) {
+      const recs = recipesOf(p.id).filter((r) => matches(r, pq));
+      if (!recs.length) continue;
+      const group = el("div", "rgroup");
+      group.setAttribute("role", "group");
+      const h = el("h2", "group", p.name);
+      h.id = "grp-" + p.id;
+      group.setAttribute("aria-labelledby", h.id);
+      group.appendChild(h);
+      for (const rec of recs) {
+        visible.push({ prof: p.id, rec });
+        group.appendChild(buildRow(visible[visible.length - 1], visible.length - 1));
+      }
+      box.appendChild(group);
+    }
+    $("profline").textContent = "Search results";
+  } else if (currentTab !== null) {
+    for (const rec of recipesOf(currentTab)) {
+      visible.push({ prof: currentTab, rec });
+      box.appendChild(buildRow(visible[visible.length - 1], visible.length - 1));
+    }
+    const ts = newestSave(currentTab);
+    $("profline").textContent = data.professions[currentTab] + (ts ? " updated " + ddmmyyyy(ts) : "");
+  }
+  const msg = $("listmsg");
+  msg.textContent = "No matches";
+  msg.hidden = visible.length > 0 || !query.trim();
+  box.hidden = !visible.length;
+  $("status").textContent = visible.length ? visible.length + " recipes" : query.trim() ? "No matches" : "0 recipes";
+  list.scrollTop = 0;
+  select(visible.length ? 0 : -1);
+}
+
+function render() {
+  if (!data) return;
+  try {
+    renderTabs();
+    renderList();
+  } catch (e) {
+    showError("Could not show the data: " + e.message);
+  }
+}
+
+function showError(msg) {
+  $("listmsg").hidden = true;
+  const e = $("error");
+  e.textContent = msg;
+  e.hidden = false;
+}
+
+function setupShare() {
+  const input = $("share-line");
+  const btn = $("copy");
+  input.value = SHARE_LINE;
+  let timer = null;
+  btn.addEventListener("click", async () => {
+    let ok = false;
+    try {
+      await navigator.clipboard.writeText(SHARE_LINE);
+      ok = true;
+    } catch (e) {
+      input.select();
+      try { ok = document.execCommand("copy"); } catch (e2) { ok = false; }
+    }
+    if (!ok) input.select();
+    btn.textContent = ok ? "Copied" : "Copy failed";
+    clearTimeout(timer);
+    timer = setTimeout(() => { btn.textContent = "Copy"; }, 2000);
+  });
+}
+
+const LIST_MIN = 200;
+const DETAIL_MIN = 300;
+const SPLITTER_W = 6;
+const WIDTH_KEY = "menagerie.listWidth";
+const KEY_STEP = 2; // percent of the pane width per arrow key press
+
+// List width as a percentage of the panes box. `wanted` is the user's choice:
+// only dragging, keys and the stored value change it. The shown width is
+// `wanted` clamped to the current window, so a small window never overwrites it.
+function setupSplitter() {
+  const bar = $("splitter");
+  const panes = $("panes");
+  const stacked = window.matchMedia("(max-width: 700px)");
+  let wanted = null;
+  const total = () => panes.clientWidth;
+  const bounds = () => {
+    const w = total();
+    const min = LIST_MIN;
+    return { w, min, max: Math.max(min, w - SPLITTER_W - DETAIL_MIN) };
+  };
+  const clamp = (px) => {
+    const { min, max } = bounds();
+    return Math.max(min, Math.min(max, px));
+  };
+  const render = () => {
+    const { w, min, max } = bounds();
+    if (!w || wanted === null || stacked.matches) return;
+    panes.style.setProperty("--list-w", (clamp((wanted / 100) * w) / w) * 100 + "%");
+    bar.setAttribute("aria-valuenow", String(Math.round(Math.max(min, Math.min(max, (wanted / 100) * w)) / w * 100)));
+    bar.setAttribute("aria-valuemin", String(Math.round((min / w) * 100)));
+    bar.setAttribute("aria-valuemax", String(Math.round((max / w) * 100)));
+  };
+  const choose = (px) => {
+    const w = total();
+    if (!w || stacked.matches) return;
+    wanted = (clamp(px) / w) * 100;
+    render();
+  };
+  const save = () => {
+    if (wanted === null) return;
+    try { localStorage.setItem(WIDTH_KEY, String(wanted)); } catch (e) { /* storage blocked: width just is not kept */ }
+  };
+  try {
+    const stored = Number(localStorage.getItem(WIDTH_KEY));
+    if (Number.isFinite(stored) && stored > 0 && stored < 100) wanted = stored;
+  } catch (e) { /* ignore */ }
+  const current = () => $("list").getBoundingClientRect().width;
+  if (wanted === null) choose(current());
+  else render();
+  window.addEventListener("resize", render);
+
+  let drag = null;
+  bar.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    bar.setPointerCapture(e.pointerId);
+    drag = { x: e.clientX, w: current() };
+    bar.classList.add("dragging");
+    document.body.classList.add("resizing");
+  });
+  bar.addEventListener("pointermove", (e) => {
+    if (drag) choose(drag.w + e.clientX - drag.x);
+  });
+  const end = () => {
+    bar.classList.remove("dragging");
+    document.body.classList.remove("resizing");
+    if (!drag) return;
+    drag = null;
+    save();
+  };
+  bar.addEventListener("pointerup", end);
+  bar.addEventListener("pointercancel", end);
+  bar.addEventListener("lostpointercapture", end);
+  window.addEventListener("blur", end);
+  bar.addEventListener("keydown", (e) => {
+    const { w, min, max } = bounds();
+    if (stacked.matches) return;
+    let px;
+    if (e.key === "ArrowLeft") px = current() - (w * KEY_STEP) / 100;
+    else if (e.key === "ArrowRight") px = current() + (w * KEY_STEP) / 100;
+    else if (e.key === "Home") px = min;
+    else if (e.key === "End") px = max;
+    else return;
+    e.preventDefault();
+    choose(px);
+    save();
+  });
+}
+
+// Shape check of data.json. Throws on a shape the page cannot show. Missing
+// sections are filled with empty ones. Odd values inside a member (a null
+// entry, a bad savedAt, recipes that are not a list) are tolerated by the
+// readers.
+function checkData(d) {
+  const bad = (what) => { throw new Error("bad data: " + what); };
+  if (!isObj(d)) bad("not an object");
+  for (const k of ["members", "professions", "recipes", "items"]) {
+    if (d[k] === undefined || d[k] === null) d[k] = {};
+    else if (!isObj(d[k])) bad(k + " is not an object");
+  }
+  for (const [id, name] of Object.entries(d.professions)) {
+    if (typeof name !== "string") bad("profession " + id + " has no text name");
+  }
+  for (const [id, r] of Object.entries(d.recipes)) {
+    if (!isObj(r)) bad("recipe " + id + " is not an object");
+    if (r.name !== undefined && typeof r.name !== "string") bad("recipe " + id + " name");
+    if (r.tip !== undefined && typeof r.tip !== "string") bad("recipe " + id + " tip");
+    if (r.reagents !== undefined &&
+        !(Array.isArray(r.reagents) && r.reagents.every((p) => Array.isArray(p) && p.length === 2 && typeof p[1] === "number"))) {
+      bad("recipe " + id + " reagents");
+    }
+  }
+  for (const [id, it] of Object.entries(d.items)) {
+    if (!isObj(it)) bad("item " + id + " is not an object");
+    if (it.name !== undefined && typeof it.name !== "string") bad("item " + id + " name");
+    if (it.tip !== undefined && typeof it.tip !== "string") bad("item " + id + " tip");
+  }
+  return d;
+}
+
+async function init() {
+  setupShare();
+  setupSplitter();
+  $("listmsg").textContent = "Loading...";
+  $("listmsg").hidden = false;
+  $("search").addEventListener("input", (e) => {
+    query = e.target.value;
+    render();
+  });
+  $("list").addEventListener("keydown", (e) => {
+    if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key)) return;
+    e.preventDefault();
+    if (!visible.length) return;
+    const last = visible.length - 1;
+    let next;
+    if (e.key === "Home") next = 0;
+    else if (e.key === "End") next = last;
+    else next = Math.max(0, Math.min(last, selected + (e.key === "ArrowDown" ? 1 : -1)));
+    select(next, true, true);
+  });
+  const dataUrl = document.querySelector('meta[name="data-url"]')?.content || "data.json";
+  try {
+    const res = await fetch(dataUrl, { cache: "no-cache" });
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    data = checkData(await res.json());
+  } catch (e) {
+    data = null;
+    showError("Could not load " + dataUrl + ": " + e.message);
+    return;
+  }
+  const profs = professionList();
+  currentTab = profs.length ? profs[0].id : null;
+  render();
+}
+
+init();

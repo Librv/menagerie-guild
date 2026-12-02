@@ -1,0 +1,704 @@
+// Headless browser test for the guild recipe site. Run: node tests/site_test.mjs
+// Drives Helium (Chromium) over the DevTools protocol. No npm dependencies.
+import http from "node:http";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { spawn } from "node:child_process";
+import { fileURLToPath } from "node:url";
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const BROWSER = process.env.HELIUM_BIN || process.env.BROWSER || "/opt/helium-browser-bin/helium";
+const XSS = "<img src=x onerror=window.__xss=1>";
+const PNG_1X1 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
+const FAIL_URL = "https://wow.zamimg.com/images/wow/icons/small/inv_bracer_failme.jpg";
+// Wowhead Forever answers for the fixture items. Unknown ids answer 404, 2576
+// answers 200 with an error body, 2589 answers 500, ids 9000+ (long list) are
+// generic. Item 7000 holds the hostile tooltip parts.
+const MACE_TIP = "<table><tr><td><!--nstart--><b class=\"q2\">Copper Mace</b><span class=\"q\"><br>Item Level 15</span><br>Binds when picked up<table width=\"100%\"><tr><td>One-Hand</td><th>Mace</th></tr></table></td></tr></table><table><tr><td><a href=\"javascript:alert(1)\">link</a> <img src=x onerror=\"window.__xss=1\"><script>window.__xss=1</script><span style=\"color:red;font-size:50px\">styled</span><div class=\"whtt-sellprice\">Sell Price: <span class=\"moneysilver\">15</span></div></td></tr></table>";
+const WH_ITEMS = {
+  2851: { icon: "inv_bracer_failme", quality: 1, tooltip: '<table><tr><td><b class="q1">Copper Bracers</b><br>Two words here</td></tr></table>' },
+  7000: { icon: "inv_mace_01", quality: 2, tooltip: MACE_TIP },
+  2840: { icon: "inv_ingot_copper", quality: 1, tooltip: '<b class="q1">Copper Ingot</b>' },
+  2320: { icon: "../x", quality: 1, tooltip: '<b class="q1">Coarse Thread</b>' },
+};
+function whAnswer(id) {
+  if (id === 2589) return { code: 500, body: "boom" };
+  if (id === 2576) return { code: 200, body: JSON.stringify({ error: "not found" }) };
+  if (id >= 9000) return { code: 200, body: JSON.stringify({ name: "L", icon: "inv_misc_01", quality: 4, tooltip: "<b class=\"q4\">L</b>" }) };
+  if (WH_ITEMS[id]) return { code: 200, body: JSON.stringify({ name: "n", ...WH_ITEMS[id] }) };
+  return { code: 404, body: "" };
+}
+const SHARE_LINE = '/run local n,m=0,"" for _,i in ipairs(C_TradeSkillUI.GetAllRecipeIDs()) do if C_TradeSkillUI.GetRecipeInfo(i).learned then n=n+1 m=m..i.."," end end m=n..":"..m for i=1,#m,250 do C_ChatInfo.SendAddonMessage("MngH1Ash40B",m:sub(i,i+249),"GUILD") end';
+
+let failed = 0;
+function check(name, ok, detail) {
+  console.log((ok ? "PASS " : "FAIL ") + name + (ok ? "" : detail !== undefined ? "  -> " + JSON.stringify(detail) : ""));
+  if (!ok) failed++;
+}
+const eq = (name, got, want) => check(name, JSON.stringify(got) === JSON.stringify(want), { got, want });
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+if (!fs.existsSync(BROWSER)) {
+  console.error("browser binary not found: " + BROWSER + " (set HELIUM_BIN or BROWSER)");
+  process.exit(1);
+}
+
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "guild-site-"));
+const siteDir = path.join(tmp, "site");
+fs.mkdirSync(siteDir);
+for (const f of ["site.js", "site.css"]) fs.copyFileSync(path.join(ROOT, f), path.join(siteDir, f));
+// The real page reads the gist: point the data-url meta tag at the local fixture.
+const dataUrlMeta = /(<meta name="data-url" content=")[^"]*(")/;
+const indexHtml = fs.readFileSync(path.join(ROOT, "index.html"), "utf8");
+if (!dataUrlMeta.test(indexHtml)) throw new Error("index.html has no data-url meta tag");
+fs.writeFileSync(path.join(siteDir, "index.html"), indexHtml.replace(dataUrlMeta, "$1data.json$2"));
+fs.copyFileSync(path.join(ROOT, "tests/site-fixture/data.json"), path.join(siteDir, "data.json"));
+fs.copyFileSync(path.join(ROOT, "tests/site-fixture/long.json"), path.join(siteDir, "long.json"));
+fs.writeFileSync(path.join(siteDir, "long.html"), indexHtml.replace(dataUrlMeta, "$1long.json$2"));
+
+fs.writeFileSync(path.join(siteDir, "bad.json"), JSON.stringify({ professions: { 1: "A" }, members: { m: { 1: { savedAt: 1, recipes: [5] } } }, recipes: { 5: { name: "R", reagents: [7, 8] } }, items: {} }));
+fs.writeFileSync(path.join(siteDir, "bad.html"), indexHtml.replace(dataUrlMeta, "$1bad.json$2"));
+
+const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".json": "application/json" };
+let dataDelayMs = 0; // delays data.json responses, to type before the data arrives
+const server = http.createServer((req, res) => {
+  const p = new URL(req.url, "http://x").pathname;
+  let file;
+  try {
+    const decoded = decodeURIComponent(p);
+    if (decoded.includes("\0")) throw new Error("NUL in path");
+    file = path.join(siteDir, p === "/" ? "index.html" : path.normalize(decoded));
+  } catch (e) { res.writeHead(400); res.end("bad"); return; }
+  const send = () => {
+    if (!file.startsWith(siteDir + path.sep)) { res.writeHead(404); res.end("nf"); return; }
+    fs.readFile(file, (err, buf) => {
+    if (err) { res.writeHead(404); res.end("nf"); return; }
+    res.writeHead(200, { "content-type": TYPES[path.extname(file)] || "text/plain" });
+    res.end(buf);
+    });
+  };
+  if (dataDelayMs && p.endsWith("/data.json")) setTimeout(send, dataDelayMs);
+  else send();
+});
+
+let browser = null;
+async function cleanup() {
+  if (browser && browser.exitCode === null) {
+    browser.kill("SIGKILL");
+    await new Promise((r) => browser.once("exit", r));
+  }
+  server.close();
+  server.closeAllConnections?.();
+  fs.rmSync(tmp, { recursive: true, force: true });
+}
+
+function startBrowser() {
+  return new Promise((resolve, reject) => {
+    // TZ=UTC so the DD/MM expectations below do not depend on the machine.
+    browser = spawn(BROWSER, [
+      "--headless=new", "--remote-debugging-port=0", "--user-data-dir=" + path.join(tmp, "profile"),
+      "--no-first-run", "--no-sandbox", "--disable-gpu", "about:blank",
+    ], { stdio: ["ignore", "ignore", "pipe"], env: { ...process.env, TZ: "UTC" } });
+    let buf = "";
+    const timer = setTimeout(() => reject(new Error("no DevTools URL")), 15000);
+    browser.stderr.on("data", (d) => {
+      buf += d;
+      const m = buf.match(/DevTools listening on (ws:\/\/\S+)/);
+      if (m) { clearTimeout(timer); resolve(m[1]); }
+    });
+    browser.on("error", reject);
+  });
+}
+
+class CDP {
+  constructor(url) { this.url = url; this.id = 0; this.pending = new Map(); this.handlers = []; }
+  open() {
+    return new Promise((resolve, reject) => {
+      this.ws = new WebSocket(this.url);
+      this.ws.onopen = resolve;
+      this.ws.onerror = () => reject(new Error("ws error"));
+      this.ws.onmessage = (m) => {
+        const msg = JSON.parse(m.data);
+        if (msg.id && this.pending.has(msg.id)) {
+          const { res, rej } = this.pending.get(msg.id);
+          this.pending.delete(msg.id);
+          msg.error ? rej(new Error(msg.error.message)) : res(msg.result);
+        } else if (msg.method) this.handlers.forEach((h) => h(msg));
+      };
+    });
+  }
+  send(method, params = {}, sessionId) {
+    const id = ++this.id;
+    this.ws.send(JSON.stringify({ id, method, params, sessionId }));
+    return new Promise((res, rej) => this.pending.set(id, { res, rej }));
+  }
+}
+
+async function main() {
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  const origin = "http://127.0.0.1:" + server.address().port;
+  const cdp = new CDP(await startBrowser());
+  await cdp.open();
+  await cdp.send("Browser.grantPermissions", { origin, permissions: ["clipboardReadWrite", "clipboardSanitizedWrite"] });
+  const { targetId } = await cdp.send("Target.createTarget", { url: "about:blank" });
+  const { sessionId } = await cdp.send("Target.attachToTarget", { targetId, flatten: true });
+  const S = (m, p) => cdp.send(m, p, sessionId);
+
+  const consoleErrors = [];
+  const requestUrls = [];
+  const zamimgPaused = []; // icon requests caught by the Fetch interception
+  const netherLog = []; // item ids asked of nether.wowhead.com, in order
+  const netherBad = []; // nether requests that are not on the /forever/ path
+  const netherDelay = {}; // item id -> answer delay in ms (default 40)
+  let netherPending = 0;
+  let netherMax = 0;
+  cdp.handlers.push((msg) => {
+    if (msg.sessionId !== sessionId) return;
+    if (msg.method === "Network.requestWillBeSent") requestUrls.push(msg.params.request.url);
+    if (msg.method === "Fetch.requestPaused") {
+      // No icon request may reach the real host: answer each one locally.
+      const { requestId, request } = msg.params;
+      if (request.url.includes("nether.wowhead.com")) {
+        const m = request.url.match(/^https:\/\/nether\.wowhead\.com\/forever\/tooltip\/item\/(\d+)$/);
+        if (!m) {
+          netherBad.push(request.url);
+          S("Fetch.failRequest", { requestId, errorReason: "Failed" }).catch(() => {});
+          return;
+        }
+        const id = Number(m[1]);
+        netherLog.push(id);
+        netherMax = Math.max(netherMax, ++netherPending);
+        const { code, body } = whAnswer(id);
+        setTimeout(() => {
+          netherPending--;
+          S("Fetch.fulfillRequest", { requestId, responseCode: code, responseHeaders: [{ name: "Content-Type", value: "application/json" }, { name: "Access-Control-Allow-Origin", value: "*" }], body: Buffer.from(body).toString("base64") })
+            .catch((e) => { if (!/Invalid InterceptionId/.test(e.message)) consoleErrors.push("fetch answer failed: " + e.message); }); // a navigation may have cancelled the request
+        }, netherDelay[id] ?? 40);
+        return;
+      }
+      zamimgPaused.push(request.url);
+      const answer = request.url.endsWith("/js/tooltips.js")
+        ? S("Fetch.fulfillRequest", { requestId, responseCode: 200, responseHeaders: [{ name: "Content-Type", value: "text/javascript" }], body: "" })
+        : request.url === FAIL_URL
+        ? S("Fetch.failRequest", { requestId, errorReason: "Failed" })
+        : S("Fetch.fulfillRequest", { requestId, responseCode: 200, responseHeaders: [{ name: "Content-Type", value: "image/png" }], body: PNG_1X1 });
+      answer.catch((e) => consoleErrors.push("fetch answer failed: " + e.message));
+    }
+    if (msg.method === "Runtime.exceptionThrown") consoleErrors.push(msg.params.exceptionDetails.text + " " + (msg.params.exceptionDetails.exception?.description || ""));
+    if (msg.method === "Runtime.consoleAPICalled" && msg.params.type === "error") consoleErrors.push("console.error " + JSON.stringify(msg.params.args.map((a) => a.value)));
+    // The deliberately failed icon request and the fixture 404/500 answers are logged by the browser: expected (matched by url only). The CSP also reports the onerror attribute of the hostile tooltip while DOMParser parses it (inert: it never runs).
+    if (msg.method === "Log.entryAdded" && msg.params.entry.level === "error" && msg.params.entry.url !== FAIL_URL && !/^Executing inline event handler violates/.test(msg.params.entry.text) && !(msg.params.entry.url || "").includes("nether.wowhead.com")) consoleErrors.push("log " + msg.params.entry.text + " " + (msg.params.entry.url || ""));
+  });
+  await S("Runtime.enable");
+  await S("Log.enable");
+  await S("Page.enable");
+  await S("Network.enable");
+  await S("Fetch.enable", { patterns: [{ urlPattern: "*wow.zamimg.com*" }, { urlPattern: "*nether.wowhead.com*" }] });
+  await S("Emulation.setFocusEmulationEnabled", { enabled: true });
+  await S("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
+
+  const ev = async (expr) => {
+    const r = await S("Runtime.evaluate", { expression: expr, returnByValue: true, awaitPromise: true, userGesture: true });
+    if (r.exceptionDetails) throw new Error("eval failed: " + expr + " :: " + JSON.stringify(r.exceptionDetails));
+    return r.result.value;
+  };
+  const waitFor = async (expr, what) => {
+    for (let i = 0; i < 100; i++) {
+      if (await ev(expr)) return;
+      await sleep(50);
+    }
+    throw new Error("timeout waiting for " + what);
+  };
+  const setSearch = async (v) => {
+    await ev(`(() => { const s = document.getElementById('search'); s.value = ${JSON.stringify(v)}; s.dispatchEvent(new Event('input', {bubbles: true})); })()`);
+  };
+  let cleared = 0; // netherLog length at the last localStorage.clear()
+  const names = () => ev(`[...document.querySelectorAll('#list .recipe')].map(e => e.textContent)`);
+  const groups = () => ev(`[...document.querySelectorAll('#list h2.group')].map(e => e.textContent)`);
+  const selectedTabs = () => ev(`[...document.querySelectorAll('.tab[aria-pressed=true]')].map(e => e.textContent)`);
+  const center = (sel, nth = 0) => ev(`(() => { const e = document.querySelectorAll(${JSON.stringify(sel)})[${nth}]; e.scrollIntoView({block: 'center'}); const b = e.getBoundingClientRect(); return {x: b.left + b.width / 2, y: b.top + b.height / 2}; })()`);
+  const mouse = (type, x, y, extra = {}) => S("Input.dispatchMouseEvent", { type, x, y, ...extra });
+  const click = async (sel, nth = 0) => {
+    const { x, y } = await center(sel, nth);
+    await mouse("mouseMoved", x, y);
+    await mouse("mousePressed", x, y, { button: "left", clickCount: 1 });
+    await mouse("mouseReleased", x, y, { button: "left", clickCount: 1 });
+  };
+  const clickTab = (name) => ev(`[...document.querySelectorAll('.tab')].findIndex(e => e.textContent === ${JSON.stringify(name)})`).then((i) => click(".tab", i));
+  const rowIndex = (name) => ev(`[...document.querySelectorAll('#list .recipe')].findIndex(e => e.textContent === ${JSON.stringify(name)})`);
+  const selectRow = async (name) => click("#list .recipe", await rowIndex(name));
+  const selectedRows = () => ev(`[...document.querySelectorAll('#list .recipe[aria-selected=true]')].map(e => e.textContent)`);
+  const detailName = () => ev(`document.querySelector('#detail .dname')?.textContent`);
+  const detailText = () => ev(`document.getElementById('detail').innerText`);
+  const profline = () => ev(`document.getElementById('profline').textContent`);
+  const key = async (k, code, vk, text) => {
+    await S("Input.dispatchKeyEvent", { type: "keyDown", key: k, code, windowsVirtualKeyCode: vk, ...(text ? { text } : {}) });
+    await S("Input.dispatchKeyEvent", { type: "keyUp", key: k, code, windowsVirtualKeyCode: vk });
+  };
+  // Waits until no nether request is in flight for a short while.
+  const idle = async () => {
+    let quiet = 0;
+    for (let i = 0; i < 200 && quiet < 4; i++) {
+      await sleep(50);
+      quiet = netherPending === 0 ? quiet + 1 : 0;
+    }
+  };
+  const knownRows = () => ev(`[...document.querySelectorAll('#detail .known')].map(e => [e.children[0].textContent, e.children[1].textContent])`);
+
+  // Typing before the data has loaded must not throw, and the site renders after load.
+  dataDelayMs = 600;
+  await S("Page.navigate", { url: origin + "/index.html" });
+  await waitFor(`document.getElementById('listmsg') && document.getElementById('listmsg').textContent === 'Loading...' && !document.getElementById('listmsg').hidden`, "loading line");
+  await setSearch("copper");
+  await sleep(100);
+  eq("no error when typing before load", consoleErrors, []);
+  await waitFor(`document.querySelectorAll('#list .recipe').length > 0`, "render after delayed load");
+  eq("typed search applies once data arrives", [await groups(), await names()], [["Blacksmithing"], ["Copper Bracers", "Copper Mace"]]);
+  dataDelayMs = 0;
+
+  await S("Page.navigate", { url: origin + "/index.html" });
+  await waitFor(`document.querySelectorAll('#list .recipe').length > 0`, "initial render");
+
+  // Tabs
+  eq("tabs sorted by name", await ev(`[...document.querySelectorAll('.tab')].map(e => e.textContent)`), ["Blacksmithing", "Tailoring", "Zy Empty", "Zz" + XSS]);
+  eq("first tab selected by default", await selectedTabs(), ["Blacksmithing"]);
+  eq("Blacksmithing recipes sorted", await names(), ["Copper Bracers", "Copper Mace", "Dual Thing"]);
+  await clickTab("Tailoring");
+  eq("Tailoring tab selected", await selectedTabs(), ["Tailoring"]);
+  eq("Tailoring recipes: union of members, sorted, qty suffix, missing recipe id", await names(),
+    ["Bolt of Linen Cloth x2", "Brown Linen Robe", "Brown Linen Shirt", "Dual Thing", "Plain Thing", "Recipe 9999"]);
+
+  // Selection and detail pane
+  eq("first recipe selected after a tab switch", [await selectedRows(), await detailName()], [["Bolt of Linen Cloth x2"], "Bolt of Linen Cloth"]);
+  await selectRow("Brown Linen Shirt");
+  eq("clicking a row selects it", [await selectedRows(), await detailName()], [["Brown Linen Shirt"], "Brown Linen Shirt"]);
+  eq("tip box shows the output item tip with title and colored detail lines",
+    await ev(`[document.querySelector('#detail .tiptitle').textContent,
+      [...document.querySelectorAll('#detail .tipbody > div')].map((d) => [d.textContent, d.className])]`),
+    ["Brown Linen Shirt", [["Binds when equipped", "tl"], ["Use: Wear it", "tl tl-green"], ['"A fine shirt"', "tl tl-gold"],
+      ["Crafting Reagent", "tl tl-blue"], ["", "tl"], ["You haven't collected this appearance", "tl tl-transmog"]]]);
+  const shirt = await detailText();
+  check("reagent shown as '2x Name'", shirt.includes("2x Bolt of Linen Cloth"), shirt);
+  eq("known by lists members sorted with DD/MM",
+    await ev(`[...document.querySelectorAll('#detail .known')].map(e => [e.children[0].textContent, e.children[1].textContent])`),
+    [["Ana", "14/10"], ["Ana Example", "22/11"]]);
+  check("no incomplete note on complete recipe", !shirt.includes("unknown"), shirt);
+  await selectRow("Brown Linen Robe");
+  const robe = await detailText();
+  check("two reagents with names", robe.includes("3x Bolt of Linen Cloth") && robe.includes("1x Coarse Thread"), robe);
+  check("incomplete note shown", robe.includes("Some reagents are unknown"), robe);
+  eq("reagent links use the Wowhead Forever form, open safely and ask the widget for cursor mode",
+    await ev(`[...document.querySelectorAll('#detail .reagent a')].map((a) => [a.href, a.dataset.wowhead, a.target, a.rel, a.dataset.tooltipMode])`),
+    [2996, 2320].map((i) => ["https://www.wowhead.com/forever/item=" + i, "item=" + i + "&domain=forever", "_blank", "noopener noreferrer", "cursor"]));
+  eq("output item tip wins over recipe tip, <b> shown as text",
+    [await ev(`document.querySelector('#detail .tipbox').innerText`), await ev(`document.querySelectorAll('#detail b').length`)],
+    ["Brown Linen Robe\nA <b>bold</b> robe", 0]);
+  await selectRow("Bolt of Linen Cloth x2");
+  eq("recipe-only tip is shown", await ev(`document.querySelector('#detail .tipbox').innerText`), "Bolt of Linen Cloth\nCombines cloth");
+  await selectRow("Plain Thing");
+  eq("no tip means no tip box", await ev(`document.querySelectorAll('#detail .tipbox').length`), 0);
+  await selectRow("Recipe 9999");
+  eq("missing recipe shown as 'Recipe <id>' with 'No recipe data'", [await detailName(), (await detailText()).includes("No recipe data")], ["Recipe 9999", true]);
+  await clickTab("Blacksmithing");
+  await selectRow("Copper Bracers");
+  const bracers = await detailText();
+  check("missing item shown as 'Item <id>'", bracers.includes("6x Item 2840"), bracers);
+  eq("member in both professions uses per-profession date",
+    await ev(`[...document.querySelectorAll('#detail .known')].map(e => e.children[1].textContent)`),
+    ["05/01", "29/12"]);
+
+  const WHITE = "rgb(255, 255, 255)";
+  const GREEN = "rgb(30, 255, 0)";
+  // Wowhead tooltip: rebuilt from text and whitelisted classes, never as html
+  await selectRow("Copper Mace");
+  await waitFor(`document.querySelector('#detail .tipbox .wrow')`, "Wowhead tooltip box");
+  eq("Wowhead tooltip box: lines, two-column row, coin, hostile parts and styles dropped",
+    await ev(`(() => {
+      const b = document.querySelector('#detail .tipbox');
+      const rows = [...b.querySelectorAll('.tiptitle, .tipbody > div')];
+      const coin = b.querySelector('.w-moneysilver');
+      return {
+        lines: rows.map((r) => r.classList.contains('wrow') ? [r.children[0].textContent, r.children[1].textContent] : r.textContent),
+        titleColor: getComputedStyle(b.querySelector('.tiptitle span')).color,
+        coin: coin.textContent,
+        links: [b.querySelectorAll('a').length, b.textContent.includes('link')],
+        hostile: b.querySelectorAll('img, script, style, [style], [href], [onerror]').length,
+        attrs: [...b.querySelectorAll('*')].every((e) => [...e.attributes].every((a) => a.name === 'class')),
+        styledLook: getComputedStyle(rows[4]).color,
+        xss: typeof window.__xss,
+      };
+    })()`),
+    { lines: ["Copper Mace", "Item Level 15", "Binds when picked up", ["One-Hand", "Mace"], "link styled", "Sell Price: 15"],
+      titleColor: GREEN, coin: "15",
+      links: [0, true], hostile: 0, attrs: true, styledLook: WHITE, xss: "undefined" });
+
+  // Item quality colors: tooltip title; the heading is always white
+  const qColors = () => ev(`(() => {
+    const c = (e, p) => e ? getComputedStyle(e)[p] : null;
+    const d = document.querySelector('#detail');
+    return [c(d.querySelector('.dname'), 'color'), c(d.querySelector('.tiptitle'), 'color')];
+  })()`);
+  await clickTab("Tailoring");
+  for (const [label, row, want] of [
+    ["uncommon output", "Brown Linen Shirt", [WHITE, GREEN]],
+    ["no quality: white title", "Brown Linen Robe", [WHITE, WHITE]],
+    ["rare output with recipe-only tip (white title)", "Bolt of Linen Cloth x2", [WHITE, WHITE]],
+  ]) {
+    await selectRow(row);
+    eq("quality colors: " + label, await qColors(), want);
+  }
+
+  // Icons and name colors come from Wowhead: rows, heading, reagents, placeholders
+  const ICON = (size, n) => "https://wow.zamimg.com/images/wow/icons/" + size + "/" + n + ".jpg";
+  const frameInfo = `(f) => { const i = f.querySelector('.icon'), b = f.querySelector('.iconborder'); return {tag: i.tagName, src: i.src || null, ph: i.classList.contains('icon-ph'), size: f.className.match(/f-(small|medium|large)/)?.[1], border: !!b && b.getAttribute('aria-hidden') === 'true'}; }`;
+  const rowOf = (name) => `[...document.querySelectorAll('#list .recipe')].find(e => e.textContent === ${JSON.stringify(name)})`;
+  const rowIcon = (name) => ev(`(${frameInfo})(${rowOf(name)}.querySelector('.iconframe'))`);
+  const rowColor = (name) => ev(`getComputedStyle(${rowOf(name)}.querySelector('.rname')).color`);
+  const headIcon = () => ev(`(${frameInfo})(document.querySelector('#detail .itemrow .iconframe'))`);
+  const reagentIcons = () => ev(`[...document.querySelectorAll('#detail .reagent .iconframe')].map(${frameInfo})`);
+  await clickTab("Blacksmithing");
+  await selectRow("Copper Mace");
+  await idle();
+  const maceRow = await rowIcon("Copper Mace");
+  const head = await headIcon();
+  eq("icons: list row small, detail large, each with the Wowhead icon URL of its size class and a border overlay",
+    [[maceRow.tag, maceRow.src, maceRow.size, maceRow.border], [head.tag, head.src, head.size, head.border]],
+    [["IMG", ICON("small", "inv_mace_01"), "small", true], ["IMG", ICON("large", "inv_mace_01"), "large", true]]);
+  eq("row name takes the Wowhead quality color, a row without Wowhead data keeps the default", [await rowColor("Copper Mace"), await rowColor("Dual Thing")], [GREEN, WHITE]);
+  await selectRow("Copper Bracers");
+  await idle();
+  const ingot = await reagentIcons();
+  eq("reagent: medium frame with the Wowhead icon", ingot.map((r) => [r.tag, r.src, r.size, r.border]),
+    [["IMG", ICON("medium", "inv_ingot_copper"), "medium", true]]);
+  await waitFor(`${rowOf("Copper Bracers")}.querySelector('.icon-ph') !== null`, "failed icon swapped to placeholder");
+  const failedRow = await rowIcon("Copper Bracers");
+  check("image that fails to load is swapped for a placeholder in the same frame", failedRow.ph && failedRow.tag === "SPAN" && failedRow.size === "small" && failedRow.border, failedRow);
+  await clickTab("Tailoring");
+  await selectRow("Brown Linen Robe");
+  await idle();
+  const robeRs = await reagentIcons();
+  const shirtRow = await rowIcon("Brown Linen Shirt");
+  const plainRow = await rowIcon("Plain Thing");
+  check("404 (Bolt) and an invalid Wowhead icon name (Coarse Thread): placeholders of the medium frame",
+    robeRs.length === 2 && robeRs.every((r) => r.ph && r.tag === "SPAN" && r.size === "medium" && r.border), robeRs);
+  eq("placeholders (error body, no output item) keep the row frame",
+    [[shirtRow.tag, shirtRow.ph, shirtRow.size], [plainRow.tag, plainRow.ph, plainRow.size]],
+    [["SPAN", true, "small"], ["SPAN", true, "small"]]);
+  await clickTab("Blacksmithing");
+
+  // Keyboard
+  await ev(`document.querySelector('#list .recipe').focus()`);
+  await key("ArrowUp", "ArrowUp", 38);
+  eq("ArrowUp at the first row stays", await selectedRows(), ["Copper Bracers"]);
+  await key("ArrowDown", "ArrowDown", 40);
+  eq("ArrowDown moves the selection", [await selectedRows(), await detailName()], [["Copper Mace"], "Copper Mace"]);
+  await key("End", "End", 35);
+  eq("End goes to the last row", await selectedRows(), ["Dual Thing"]);
+  eq("roving tabindex: only the selected row is a tab stop",
+    await ev(`[...document.querySelectorAll('#list .recipe[tabindex="0"]')].map(e => e.getAttribute('aria-selected') + ':' + e.textContent)`), ["true:Dual Thing"]);
+  await key("ArrowDown", "ArrowDown", 40);
+  eq("ArrowDown at the last row stays", await selectedRows(), ["Dual Thing"]);
+  await key("Home", "Home", 36);
+  eq("Home goes back to the first row", await selectedRows(), ["Copper Bracers"]);
+
+  // Keyboard activation of a tab keeps focus on that tab's button
+  await ev(`[...document.querySelectorAll('.tab')].find(e => e.textContent === 'Tailoring').focus()`);
+  await key("Enter", "Enter", 13, "\r");
+  eq("Enter on a tab selects it and keeps focus on it", [await selectedTabs(), await ev(`document.activeElement.className + ':' + document.activeElement.textContent`)], [["Tailoring"], "tab:Tailoring"]);
+  await clickTab("Blacksmithing");
+
+  // Profession updated line
+  eq("profession updated line, Blacksmithing (newest is Ana Example's 05/01/2026)", await profline(), "Blacksmithing updated 05/01/2026");
+  await clickTab("Tailoring");
+  eq("profession updated line changes on tab switch", await profline(), "Tailoring updated 22/11/2026");
+  eq("malformed members (null, no recipes, bad savedAt): no error, ? date, updated lines unchanged",
+    [consoleErrors, (await selectRow("Plain Thing"), await knownRows()), await profline()],
+    [[], [["Ana", "14/10"], ["BadDate", "?"]], "Tailoring updated 22/11/2026"]);
+  await clickTab("Zy Empty");
+  eq("empty profession: 0 recipes status, no updated date", [await ev(`document.getElementById('status').textContent`), await profline()], ["0 recipes", "Zy Empty"]);
+
+  // Markup in names renders as literal text
+  await clickTab("Zz" + XSS);
+  eq("recipe name with markup shown literally", await names(), ["Evil " + XSS]);
+  const evil = await detailText();
+  check("heading, member and reagent names with markup shown literally",
+    (await detailName()) === "Evil " + XSS && evil.includes("Eve" + XSS) && evil.includes("1x " + XSS), evil);
+  await setSearch("evil");
+  eq("profession name with markup shown literally in search groups", await groups(), ["Zz" + XSS]);
+  await setSearch("");
+  eq("no injected element and no script ran",
+    await ev(`[document.querySelectorAll('#tabs img, #list img, #detail img, img').length, typeof window.__xss]`), [0, "undefined"]);
+  await sleep(200); // an injected img would fire onerror soon after insertion
+  eq("onerror never fired", await ev(`typeof window.__xss`), "undefined");
+
+  // Layout
+  const geo = () => ev(`(() => { const r = (id) => document.getElementById(id).getBoundingClientRect(); const l = r('list'), d = r('detail'), s = r('search'), h = r('share'); return {sr: s.right, sb: s.bottom, hl: h.left, ht: h.top, sh: document.documentElement.scrollHeight, ih: innerHeight, lr: l.right, lb: l.bottom, dl: d.left, dt: d.top, lw: l.width}; })()`);
+  const wide = await geo();
+  check("1280x800: no page scroll, panes side by side", wide.sh <= wide.ih && wide.lr <= wide.dl && wide.lw > 0, wide);
+  check("1280x800: search left of share box, same row", wide.sr <= wide.hl && wide.ht < wide.sb, wide);
+  await S("Emulation.setDeviceMetricsOverride", { width: 600, height: 800, deviceScaleFactor: 1, mobile: false });
+  const narrow = await geo();
+  check("600px: panes stack", narrow.dt >= narrow.lb, narrow);
+  check("600px: share box stacks below search", narrow.ht >= narrow.sb, narrow);
+  eq("600px: splitter hidden", await ev(`getComputedStyle(document.getElementById('splitter')).display`), "none");
+  await S("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
+
+  // Splitter
+  const listW = () => ev(`document.getElementById('list').getBoundingClientRect().width`);
+  const barBox = () => center("#splitter");
+  const drag = async (dx) => {
+    const { x, y } = await barBox();
+    await mouse("mouseMoved", x, y);
+    await mouse("mousePressed", x, y, { button: "left", buttons: 1, clickCount: 1 });
+    await mouse("mouseMoved", x + dx / 2, y, { button: "left", buttons: 1 });
+    await mouse("mouseMoved", x + dx, y, { button: "left", buttons: 1 });
+    await mouse("mouseReleased", x + dx, y, { button: "left", buttons: 0, clickCount: 1 });
+  };
+  const resizing = () => ev(`document.body.classList.contains('resizing')`);
+  const setViewport = (width) => S("Emulation.setDeviceMetricsOverride", { width, height: 800, deviceScaleFactor: 1, mobile: false });
+  const w0 = await listW();
+  await drag(200);
+  const w1 = await listW();
+  check("splitter: dragging right 200px grows the list by about 200px", Math.abs(w1 - w0 - 200) <= 4, { w0, w1 });
+  eq("splitter: resizing class removed after the drag ends", await resizing(), false);
+  {
+    const { x, y } = await barBox();
+    await mouse("mouseMoved", x, y);
+    await mouse("mousePressed", x, y, { button: "left", buttons: 1, clickCount: 1 });
+    const during = await resizing();
+    await ev(`document.getElementById('splitter').dispatchEvent(new Event('lostpointercapture'))`);
+    eq("splitter: resizing class set during a drag, removed when pointer capture is lost", [during, await resizing()], [true, false]);
+    await mouse("mouseReleased", x, y, { button: "left", buttons: 0, clickCount: 1 });
+  }
+  await drag(-3000);
+  check("splitter: dragging far left stops at the 200px list minimum", Math.abs((await listW()) - 200) < 0.5, await listW());
+  await ev(`document.getElementById('splitter').focus()`);
+  await key("End", "End", 35);
+  const endGeo = await ev(`(() => { const l = document.getElementById('list').getBoundingClientRect(), d = document.getElementById('detail').getBoundingClientRect(); return {lw: l.width, dw: d.width}; })()`);
+  await key("Home", "Home", 36);
+  const homeW = await listW();
+  await key("ArrowRight", "ArrowRight", 39);
+  const w2 = await listW();
+  check("splitter keys: End leaves the detail pane at least 300px, Home gives the 200px minimum, ArrowRight grows the list",
+    endGeo.dw >= 300 - 0.5 && endGeo.dw < 300 + 8 && Math.abs(homeW - 200) < 0.5 && w2 > 200 + 10, { endGeo, homeW, w2 });
+  const stored = Number(await ev(`localStorage.getItem('menagerie.listWidth')`));
+  await S("Page.navigate", { url: origin + "/index.html" });
+  await waitFor(`document.querySelectorAll('#list .recipe').length > 0`, "render after reload");
+  check("splitter: width stored as a percentage and restored after reload", stored > 0 && stored < 100 && Math.abs((await listW()) - w2) < 1, { stored, w2, now: await listW() });
+  await ev(`document.getElementById('splitter').focus()`);
+  await key("End", "End", 35);
+  const wide2 = await listW();
+  await setViewport(800);
+  const shrunk = await listW();
+  await setViewport(1280);
+  const back = await listW();
+  check("splitter: shrinking the window clamps the list, widening returns it to the wanted width", shrunk < wide2 - 50 && Math.abs(back - wide2) <= 2, { wide2, shrunk, back });
+  await ev(`localStorage.clear()`);
+  cleared = netherLog.length;
+  await S("Page.navigate", { url: origin + "/index.html" });
+  await waitFor(`document.querySelectorAll('#list .recipe').length > 0`, "render after storage clear");
+
+  // Search
+  await clickTab("Tailoring");
+  await setSearch("LINEN");
+  eq("name search (case-insensitive) switches to All view", await groups(), ["Tailoring"]);
+  eq("name search results", await names(), ["Bolt of Linen Cloth x2", "Brown Linen Robe", "Brown Linen Shirt"]);
+  eq("no tab selected in All view", await selectedTabs(), []);
+  eq("All view line reads Search results", await profline(), "Search results");
+  eq("first match selected on search change", await selectedRows(), ["Bolt of Linen Cloth x2"]);
+  await setSearch("copper");
+  eq("name search hits other profession, empty groups hidden", [await groups(), await names()], [["Blacksmithing"], ["Copper Bracers", "Copper Mace"]]);
+  await setSearch("#two words");
+  eq("# term with a space (addon tip)", await names(), ["Copper Bracers"]);
+  await setSearch("#item level");
+  eq("# term does not search the Wowhead tooltip text (fetched or not)", await names(), []);
+  await setSearch("#binds #use:");
+  eq("multiple # terms all must match", await names(), ["Brown Linen Shirt"]);
+  await setSearch("#binds #two words");
+  eq("multiple # terms, one fails", await names(), []);
+  eq("No matches line and empty detail", [await ev(`document.querySelector('.nomatch')?.textContent`), await detailText()], ["No matches", "No recipe selected"]);
+  await setSearch("copper #bracers");
+  eq("name part plus # term", await names(), ["Copper Bracers"]);
+  await setSearch("#e");
+  eq("recipes without tooltip never match a # term", await names(), ["Copper Bracers", "Bolt of Linen Cloth x2", "Brown Linen Robe", "Brown Linen Shirt"]);
+  await setSearch("#zzrecipeonly");
+  eq("recipe tip ignored when output item has a tip", await names(), []);
+  await setSearch("#combines");
+  eq("recipe-only tip is searched", await names(), ["Bolt of Linen Cloth x2"]);
+  await setSearch("#<b>");
+  eq("# term is a plain substring, not regex/markup", await names(), ["Brown Linen Robe"]);
+  await setSearch("#.*");
+  eq("regex characters are not special", await names(), []);
+  await setSearch("  # ");
+  eq("only empty terms matches everything", await names(), [
+    "Copper Bracers", "Copper Mace", "Dual Thing",
+    "Bolt of Linen Cloth x2", "Brown Linen Robe", "Brown Linen Shirt", "Dual Thing", "Plain Thing", "Recipe 9999",
+    "Evil " + XSS]);
+  await setSearch("dual");
+  eq("same recipe in two professions appears in both groups", [await groups(), await names()], [["Blacksmithing", "Tailoring"], ["Dual Thing", "Dual Thing"]]);
+  await click("#list .recipe", 1);
+  eq("second occurrence shows the members and date of its own profession", await knownRows(), [["Ana", "14/10"], ["Ana Example", "22/11"]]);
+  await setSearch("copper");
+  await setSearch("");
+  eq("clearing search returns to previous tab", [await selectedTabs(), await names()],
+    [["Tailoring"], ["Bolt of Linen Cloth x2", "Brown Linen Robe", "Brown Linen Shirt", "Dual Thing", "Plain Thing", "Recipe 9999"]]);
+  await setSearch("copper");
+  await clickTab("Tailoring");
+  eq("clicking a tab clears the search", [await ev(`document.getElementById('search').value`), await selectedTabs()], ["", ["Tailoring"]]);
+
+  // Copy button (real clipboard: read back in the page after a real click)
+  eq("share line field holds the exact line", await ev(`document.getElementById('share-line').value`), SHARE_LINE);
+  const shareLen = await ev(`document.getElementById('share-line').value.length`);
+  check("share line fits the 255 character chat limit", shareLen <= 255, shareLen);
+  await click("#copy");
+  await waitFor(`document.getElementById('copy').textContent === 'Copied'`, "Copied label");
+  eq("clipboard holds the exact share line", await ev(`navigator.clipboard.readText()`), SHARE_LINE);
+
+  // Lazy loading: a row far down the list asks Wowhead only after it scrolls into view
+  await S("Page.navigate", { url: origin + "/long.html" });
+  await waitFor(`document.querySelectorAll('#list .recipe').length === 80`, "long list");
+  await idle();
+  const longIds = netherLog.slice(netherLog.lastIndexOf(9000 - 1) + 1).filter((i) => i >= 9000);
+  const lastRow = `document.querySelectorAll('#list .recipe')[79]`;
+  const hasImg = (row) => ev(`!!${row}.querySelector('.iconframe img')`);
+  check("rows in view got their icon and color, a row far down has no request and no icon yet",
+    longIds.includes(9000) && !longIds.includes(9079) && longIds.length < 80 && await hasImg(`document.querySelectorAll('#list .recipe')[0]`) && !(await hasImg(lastRow)), longIds);
+  eq("first row has the Wowhead quality color, the last row the default",
+    await ev(`[0, 79].map((i) => getComputedStyle(document.querySelectorAll('#list .recipe')[i].querySelector('.rname')).color)`), ["rgb(163, 53, 238)", WHITE]);
+  await ev(`document.getElementById('list').scrollTop = 1e6`);
+  await waitFor(`!!${lastRow}.querySelector('.iconframe img')`, "last row icon after scroll");
+  await idle();
+  const longAll = netherLog.filter((i) => i >= 9000);
+  check("scrolling asks for the last row once, every item once, at most 6 requests at a time",
+    longAll.includes(9079) && new Set(longAll).size === longAll.length && netherMax <= 6 && netherMax > 1, { netherMax, n: longAll.length });
+
+  // localStorage cache: after a reload, items that were already answered are not asked again
+  const seen = new Set(netherLog.slice(cleared));
+  check("answers are stored: a hit and a 404 marker, no entry for the 500", await ev(`(() => {
+    const g = (i) => localStorage.getItem('mng.wh.v1.' + i);
+    return JSON.parse(g(7000)).v.icon === 'inv_mace_01' && JSON.parse(g(6238)).v === null && g(2589) === null;
+  })()`));
+  const afterReload = netherLog.length;
+  await S("Page.navigate", { url: origin + "/index.html" });
+  await waitFor(`document.querySelectorAll('#list .recipe').length > 0`, "render after reload");
+  await clickTab("Tailoring");
+  await selectRow("Bolt of Linen Cloth x2");
+  await idle();
+  const again = netherLog.slice(afterReload);
+  check("reload: no request for cached items, the 500 item is asked again",
+    seen.size > 0 && again.includes(2589) && again.every((i) => i === 2589 || !seen.has(i)), { again, seen: [...seen] });
+  eq("cached Wowhead data is used right after the reload (icon of a Blacksmithing row)",
+    await (async () => { await clickTab("Blacksmithing"); await idle(); return rowIcon("Copper Mace").then((r) => r.src); })(), ICON("small", "inv_mace_01"));
+
+  // Cache: seeded localStorage values and the request log. First tab is
+  // Blacksmithing: the page asks for 2851 (row, detail), 2840 (reagent) and 7000 (row).
+  const DAY = 24 * 3600 * 1000;
+  const HIT = { icon: "inv_mace_01", quality: 2, tooltip: '<b class="q2">Copper Mace</b>' };
+  const entry = (age, v) => JSON.stringify({ t: Date.now() - age, v });
+  const loadSeeded = async (page, seed) => {
+    await S("Page.navigate", { url: origin + page });
+    await waitFor(`document.querySelectorAll('#list .recipe').length > 0`, "render before seeding");
+    await idle();
+    await ev(`(() => { localStorage.clear(); for (const [k, v] of Object.entries(${JSON.stringify(seed)})) localStorage.setItem('mng.wh.v1.' + k, v); })()`);
+    const mark = netherLog.length;
+    await S("Page.navigate", { url: origin + page });
+    await waitFor(`document.querySelectorAll('#list .recipe').length > 0`, "render after seeding");
+    await idle();
+    return netherLog.slice(mark).sort();
+  };
+  const fresh = { 2851: entry(1000, HIT), 2840: entry(1000, HIT), 7000: entry(1000, HIT) };
+  eq("cache: fresh hits are not requested", await loadSeeded("/index.html", fresh), []);
+  eq("cache: a hit older than 7 days is asked again, a 6 day old hit is not",
+    await loadSeeded("/index.html", { ...fresh, 7000: entry(8 * DAY, HIT), 2851: entry(6 * DAY, HIT) }), [7000]);
+  eq("cache: a missing marker older than 1 day is asked again, a fresh one is not",
+    await loadSeeded("/index.html", { ...fresh, 2840: entry(2 * DAY, null), 2851: entry(DAY / 4, null) }), [2840]);
+  eq("cache: invalid JSON, an array and a hostile field are ignored and asked again",
+    await loadSeeded("/index.html", { 2851: "not json{", 7000: "[1,2]", 2840: entry(1000, { icon: "../x", quality: 2, tooltip: "t" }) }), [2840, 2851, 7000]);
+  eq("cache: wrong-typed fields are corrupt, the entry is replaced by the answer",
+    [await loadSeeded("/index.html", { ...fresh, 7000: entry(1000, { icon: "inv_mace_01", quality: "2", tooltip: {} }) }),
+      await ev(`JSON.parse(localStorage.getItem('mng.wh.v1.7000')).v.quality`)], [[7000], 2]);
+
+  // A late answer for an earlier selection does not touch the current detail pane.
+  await loadSeeded("/index.html", {});
+  await ev(`localStorage.clear()`);
+  netherDelay[7000] = 700;
+  await S("Page.navigate", { url: origin + "/index.html" });
+  await waitFor(`document.querySelectorAll('#list .recipe').length > 0`, "render with slow mace");
+  await selectRow("Copper Mace");
+  await selectRow("Copper Bracers");
+  await idle();
+  const lateDetail = await ev(`[document.querySelector('#detail .dname').textContent, document.querySelector('#detail .tiptitle')?.textContent, document.querySelectorAll('#detail .wrow').length]`);
+  eq("late answer for a previous selection does not overwrite the detail pane", lateDetail, ["Copper Bracers", "Copper Bracers", 0]);
+  delete netherDelay[7000];
+
+  // Urgent jumps the queue: a row that waits behind 6 running requests is asked next once it is selected.
+  await loadSeeded("/long.html", {});
+  await ev(`localStorage.clear()`);
+  for (let i = 9000; i < 9080; i++) netherDelay[i] = 500;
+  const markLong = netherLog.length;
+  await S("Page.navigate", { url: origin + "/long.html" });
+  await waitFor(`document.querySelectorAll('#list .recipe').length === 80`, "long list");
+  for (let i = 0; i < 100 && netherLog.length - markLong < 6; i++) await sleep(20);
+  await sleep(60);
+  const queuedRow = 12;
+  const runningNow = netherLog.slice(markLong);
+  await ev(`document.querySelectorAll('#list .recipe')[${queuedRow}].click()`);
+  await idle();
+  const order = netherLog.slice(markLong);
+  check("urgent: a selected row that still waits in the queue is requested right after the running ones",
+    !runningNow.includes(9000 + queuedRow) && order.length > 6 && order[6] === 9000 + queuedRow, { runningNow, order: order.slice(0, 10) });
+  for (let i = 9000; i < 9080; i++) delete netherDelay[i];
+
+  // A 500 is not asked again within 60 s, also across re-renders.
+  await loadSeeded("/index.html", {});
+  const markFirst = netherLog.length;
+  await clickTab("Tailoring");
+  await selectRow("Bolt of Linen Cloth x2");
+  await idle();
+  const markFail = netherLog.length;
+  await selectRow("Brown Linen Shirt");
+  await selectRow("Bolt of Linen Cloth x2");
+  await clickTab("Blacksmithing");
+  await clickTab("Tailoring");
+  await setSearch("linen");
+  await setSearch("");
+  await idle();
+  eq("a 500 answer is asked once, not again on re-render", [netherLog.slice(markFirst).filter((i) => i === 2589).length, netherLog.slice(markFail).includes(2589)], [1, false]);
+
+  // Malformed data.json: the error line shows, not a blank page
+  await S("Page.navigate", { url: origin + "/bad.html" });
+  await waitFor(`!document.getElementById('error').hidden`, "error line for malformed data");
+  eq("malformed data.json shows the error line", await ev(`document.getElementById('error').textContent.startsWith('Could not load bad.json: bad data')`), true);
+
+  eq("no console errors", consoleErrors, []);
+  const zamimgSeen = requestUrls.filter((u) => u.includes("wow.zamimg.com"));
+  for (let i = 0; i < 40 && zamimgPaused.length < zamimgSeen.length; i++) await sleep(50);
+  check("icon requests: only valid names asked for, all intercepted, none reached the network",
+    zamimgSeen.length > 0 && zamimgSeen.every((u) => zamimgPaused.includes(u)) && zamimgPaused.every((u) => u.endsWith("/js/tooltips.js") || /^https:\/\/wow\.zamimg\.com\/images\/(wow\/icons\/(small|medium|large)\/[a-z0-9_-]+\.jpg|Icon\/(small|medium|large)\/border\/default\.png|wow\/tooltip\.png|icons\/money-(gold|silver|copper)\.gif)$/.test(u)),
+    { zamimgSeen, zamimgPaused });
+  eq("every nether request is on the /forever/ path", [netherBad, netherLog.length > 0], [[], true]);
+  check("tooltips.js was requested (and answered with an empty script): the site works without it", zamimgSeen.some((u) => u.endsWith("/js/tooltips.js")), zamimgSeen);
+
+  // Fetch failure
+  fs.unlinkSync(path.join(siteDir, "data.json"));
+  consoleErrors.length = 0;
+  await S("Page.navigate", { url: origin + "/index.html" });
+  await waitFor(`!document.getElementById('error').hidden`, "error line");
+  check("fetch failure shows an error line naming the URL", (await ev(`document.getElementById('error').textContent`)).startsWith("Could not load data.json: "));
+  consoleErrors.length = 0; // the 404 itself is logged as an error
+  await setSearch("copper");
+  await sleep(100);
+  eq("no error when typing after a load failure", consoleErrors, []);
+}
+
+try {
+  await main();
+} catch (e) {
+  console.log("FAIL test crashed: " + (e && e.stack || e));
+  failed++;
+} finally {
+  await cleanup();
+}
+console.log(failed ? `\n${failed} check(s) failed` : "\nall checks passed");
+process.exit(failed ? 1 : 0);

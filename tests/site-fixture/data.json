@@ -1,0 +1,37 @@
+{
+  "version": 1,
+  "professions": {"164": "Blacksmithing", "197": "Tailoring", "333": "Zy Empty", "999": "Zz<img src=x onerror=window.__xss=1>"},
+  "members": {
+    "Ana Example": {
+      "197": {"savedAt": 1795383147, "recipes": [2385, 7623, 9999, 8000]},
+      "164": {"savedAt": 1767614400, "recipes": [2663, 3319]}
+    },
+    "Ana": {"197": {"savedAt": 1792000000, "recipes": [2385, 2963, 5000, 8000]}},
+    "NoRecipes": {"164": {"savedAt": 1700000000}},
+    "BadDate": {"197": {"savedAt": "x", "recipes": [5000]}},
+    "NullEntry": {"197": null},
+    "NullMember": null,
+    "Bob": {"164": {"savedAt": 1767000000, "recipes": [2663, 8000]}},
+    "Eve<img src=x onerror=window.__xss=1>": {"999": {"savedAt": 1794000000, "recipes": [6666]}}
+  },
+  "recipes": {
+    "2385": {"name": "Brown Linen Shirt", "output": 2576, "outputQty": 1, "reagents": [[2996, 2]]},
+    "7623": {"name": "Brown Linen Robe", "output": 6238, "outputQty": 1, "reagents": [[2996, 3], [2320, 1]], "incomplete": true, "tip": "Recipe tip loses\nzzrecipeonly"},
+    "2963": {"name": "Bolt of Linen Cloth", "output": 2996, "outputQty": 2, "reagents": [[2589, 2]], "tip": "Bolt of Linen Cloth\nCombines cloth"},
+    "5000": {"name": "Plain Thing"},
+    "2663": {"name": "Copper Bracers", "output": 2851, "outputQty": 1, "reagents": [[2840, 6]]},
+    "8000": {"name": "Dual Thing"},
+    "3319": {"name": "Copper Mace", "output": 7000},
+    "6666": {"name": "Evil <img src=x onerror=window.__xss=1>", "outputQty": 1, "reagents": [[6667, 1]]}
+  },
+  "items": {
+    "2576": {"name": "Brown Linen Shirt", "quality": 2, "tip": "Brown Linen Shirt\nBinds when equipped\nUse: Wear it\n\"A fine shirt\"\nCrafting Reagent\n\nYou haven't collected this appearance"},
+    "6238": {"name": "Brown Linen Robe", "tip": "Brown Linen Robe\nA <b>bold</b> robe"},
+    "2996": {"name": "Bolt of Linen Cloth", "quality": 3},
+    "2320": {"name": "Coarse Thread"},
+    "2589": {"name": "Linen Cloth", "quality": "x"},
+    "2851": {"name": "Copper Bracers", "tip": "Copper Bracers\nTwo words here"},
+    "7000": {"name": "Copper Mace"},
+    "6667": {"name": "<img src=x onerror=window.__xss=1>"}
+  }
+}
