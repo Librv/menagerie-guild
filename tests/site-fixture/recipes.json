@@ -4,9 +4,9 @@
   "professions": {
     "40": {"name": "Poisons", "categories": [{"id": 40, "name": "Poisons", "recipes": [4000]}]},
     "164": {"name": "Blacksmithing", "categories": [
-      {"id": 1, "name": "Weapons", "recipes": [3319, 3320]},
+      {"id": 1, "name": "Weapons", "recipes": [3319, 3320, 3321]},
       {"id": 2, "name": "SEASON OF DISCOVERY", "recipes": [8000]},
-      {"id": 3, "name": "Armor", "recipes": [2663]}
+      {"id": 3, "name": "Armor", "recipes": [2663, 2664]}
     ]},
     "165": {"name": "Enchanting", "categories": [{"id": 20, "name": "Enchant Weapon", "recipes": [13937]}]},
     "197": {"name": "Tailoring", "categories": [
@@ -19,6 +19,8 @@
     "2663": {"name": "Copper Bracers", "categories": [3], "output": 2851, "outputQty": 1, "reagents": [[2840, 6]]},
     "2963": {"name": "Bolt of Linen Cloth", "categories": [10], "output": 2996, "outputQty": 2, "reagents": [[2589, 2]]},
     "3319": {"name": "Copper Mace", "categories": [1], "output": 7000, "outputQty": 1, "reagents": []},
+    "2664": {"name": "Iron Buckle", "categories": [3], "output": 2851, "outputQty": 1, "reagents": []},
+    "3321": {"name": "Bronze Axe", "categories": [1], "output": 9501, "outputQty": 1, "reagents": []},
     "3320": {"name": "Copper Sword", "categories": [1], "output": 9501, "outputQty": 1, "reagents": [[2840, 4], [9500, 1]]},
     "4000": {"name": "Deadly Poison", "categories": [40], "output": 2892, "outputQty": 1, "reagents": []},
     "7623": {"name": "Brown Linen Robe", "categories": [10], "output": 6238, "outputQty": 1, "reagents": [[2996, 3], [2320, 1]]},

@@ -36,9 +36,6 @@ button:hover { background: var(--hover); }
 .tab { padding: 4px 12px; }
 .tab[aria-pressed="true"] { color: var(--gold); border-bottom-color: var(--gold); }
 .profline { display: flex; justify-content: space-between; align-items: center; gap: 12px; color: var(--detail); border-bottom: 1px solid var(--divider); padding-bottom: 4px; }
-.showunknown { display: flex; align-items: center; gap: 6px; font-size: 13px; cursor: pointer; }
-.showunknown[hidden] { display: none; }
-.showunknown input { margin: 0; padding: 0; accent-color: var(--gold); }
 .error { color: #ff8a80; border: 1px solid #7a2e28; padding: 4px 8px; }
 .panes { flex: 1; min-height: 0; display: flex; }
 .pane { border: 1px solid var(--border); overflow-y: auto; min-height: 0; }
@@ -75,7 +72,14 @@ h2.group { margin: 0; padding: 4px 8px; color: var(--gold); font-size: 15px; fon
 .cathead:focus-visible { outline: 1px solid var(--gold); outline-offset: -1px; }
 .cathead .arrow { display: inline-block; width: 1em; }
 .cathead[aria-expanded="false"] .arrow { transform: rotate(-90deg); }
-.cathead .catcount { margin-left: auto; color: var(--dim); font-weight: 400; }
+.cathead.sechead { margin-top: 10px; padding: 6px 8px; font-size: 16px; font-weight: 700; background: var(--stripe); border-top: 1px solid var(--gold); border-bottom: 1px solid var(--gold); }
+.cathead.sub { padding-left: 20px; }
+.catrows.sub .recipe { padding-left: 18px; }
+/* The counts of all headers (known, Not learned and its inner ones) stand in one column at
+   --countx from the left edge of the list. The right padding keeps the name out of that column. */
+.cathead { --countx: min(280px, calc(100% - 48px)); position: relative; padding-right: calc(100% - var(--countx) + 16px); }
+.cathead .catname { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cathead .catcount { position: absolute; left: var(--countx); top: 50%; transform: translateY(-50%); color: var(--dim); font-weight: 400; }
 /* !important: the Wowhead stylesheet sets ".q1 { color: ... !important }" on the quality classes. */
 .recipe.unknown .rname { color: var(--dim) !important; }
 .recipe.unknown .iconframe { opacity: 0.5; }

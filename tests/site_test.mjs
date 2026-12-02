@@ -752,10 +752,14 @@ async function main() {
   eq("string id s5 as output and reagent: no spell request, no item request, no error",
     [spellLog.slice(markSpell).includes(5), netherLog.slice(markItem).includes(5), consoleErrors.slice(errsBefore)], [false, false, []]);
 
-  // Categories and unknown recipes (recipes.json, the cat pages). Fixture: Blacksmithing has
-  // Weapons (Mace known, Sword unknown), a SEASON OF DISCOVERY category and Armor; Tailoring has
-  // Cloth, Bags (unknown Silk Bag) and guild recipes that recipes.json lacks ("Other").
-  const heads = () => ev(`[...document.querySelectorAll('#list .cathead')].map(e => [e.querySelector('.catname').textContent, e.querySelector('.catcount').textContent, e.getAttribute('aria-expanded')])`);
+  // Categories and not learned recipes (recipes.json, the cat pages). Fixture: Blacksmithing has
+  // Weapons (known Mace; not learned Sword, Axe), a SEASON OF DISCOVERY category and Armor
+  // (known Bracers; not learned Buckle); Tailoring has Cloth, Bags (not learned Silk Bag) and
+  // guild recipes that recipes.json lacks ("Other").
+  const headInfo = (sel) => ev(`[...document.querySelectorAll(${JSON.stringify("#list " + sel)})].map(e => [e.querySelector('.catname').textContent, e.querySelector('.catcount').textContent, e.getAttribute('aria-expanded')])`);
+  const heads = () => headInfo(".cathead:not(.sechead):not(.sub)"); // categories of the known recipes
+  const subHeads = () => headInfo(".cathead.sub"); // categories inside "Not learned"
+  const secHead = () => headInfo(".cathead.sechead");
   const loadCat = async (page = "/cat.html") => {
     await S("Page.navigate", { url: origin + page });
     await waitFor(`document.querySelectorAll('#list .recipe').length > 0`, "render of " + page);
@@ -763,9 +767,14 @@ async function main() {
   await loadCat();
   await ev(`localStorage.clear()`);
   await loadCat();
-  eq("categories: headers in recipes.json order with counts, SEASON OF DISCOVERY renamed, rows in file order (not sorted)",
-    [await heads(), await names()],
-    [[["Weapons", "2", "true"], ["Season of Discovery", "1", "true"], ["Armor", "1", "true"]], ["Copper Mace", "Copper Sword", "Dual Thing", "Copper Bracers"]]);
+  eq("categories: known headers in recipes.json order with known counts only, SEASON OF DISCOVERY renamed, rows in file order (not sorted)",
+    [await heads(), (await names()).slice(0, 3)],
+    [[["Weapons", "1", "true"], ["Season of Discovery", "1", "true"], ["Armor", "1", "true"]], ["Copper Mace", "Dual Thing", "Copper Bracers"]]);
+  eq("Not learned: one section at the bottom, open, with the count of all its rows; inner headers in game order with counts, indented; rows in file order",
+    [await secHead(), await subHeads(), await names(),
+      await ev(`(() => { const l = document.getElementById('listbox').lastElementChild; return [l.firstElementChild.classList.contains('sechead'), l.querySelectorAll('.secrows .cathead.sub').length, l.querySelectorAll('.secrows .catrows.sub .recipe').length]; })()`)],
+    [[["Not learned", "3", "true"]], [["Weapons", "2", "true"], ["Armor", "1", "true"]],
+      ["Copper Mace", "Dual Thing", "Copper Bracers", "Copper Sword", "Bronze Axe", "Iron Buckle"], [true, 2, 3]]);
   eq("categories: tabs are the guild professions only (no Poisons)", await ev(`[...document.querySelectorAll('.tab')].map(e => e.textContent)`), ["Blacksmithing", "Enchanting", "Tailoring", "Zy Empty", "Zz" + XSS]);
   await selectRow("Copper Sword");
   await waitFor(`document.getElementById('detail').innerText.includes('1x L')`, "reagent names from Wowhead");
@@ -782,48 +791,66 @@ async function main() {
     st.remove();
     return c;
   })()`);
-  eq("unknown recipe: greyed row (also under the Wowhead quality colours), Known by: nobody, reagents named by Wowhead when data.json has no name",
+  eq("not learned recipe: greyed row (also under the Wowhead quality colours), Known by: nobody, reagents named by Wowhead when data.json has no name",
     [await ev(`getComputedStyle(document.querySelector('#list .recipe.unknown .rname')).color`), greyUnderWowhead, sword.includes("Known by: nobody"), sword.includes("4x Copper Ingot"), (await knownRows()).length],
     ["rgb(128, 128, 128)", "rgb(128, 128, 128)", true, true, 0]);
   await clickTab("Tailoring");
-  eq("Other is the last category and holds guild recipes recipes.json lacks", [await heads(), await names()],
-    [[["Cloth", "3", "true"], ["Bags", "1", "true"], ["Other", "3", "true"]],
-      ["Bolt of Linen Cloth x2", "Brown Linen Shirt", "Brown Linen Robe", "Silk Bag", "Dual Thing", "Plain Thing", "Recipe 9999"]]);
+  eq("Other is the last known category and holds guild recipes recipes.json lacks; Not learned comes after it", [await heads(), await secHead(), await subHeads(), await names()],
+    [[["Cloth", "3", "true"], ["Other", "3", "true"]], [["Not learned", "1", "true"]], [["Bags", "1", "true"]],
+      ["Bolt of Linen Cloth x2", "Brown Linen Shirt", "Brown Linen Robe", "Dual Thing", "Plain Thing", "Recipe 9999", "Silk Bag"]]);
   await selectRow("Silk Bag");
   check("unknown recipe reagent name from data.json wins over Wowhead", (await detailText()).includes("3x Bolt of Linen Cloth"), await detailText());
   await selectRow("Brown Linen Shirt");
   eq("known recipe still shows members from data.json", await knownRows(), [["Ana", "14/10 17:46"], ["Ana Example", "22/11 21:32"]]);
 
-  // Fold: remembered per profession, rows of a folded category are skipped by the arrow keys
-  await click(".cathead", 1);
-  eq("fold: header closed, rows gone, stored for the profession only",
-    [await heads(), await names(), await ev(`localStorage.getItem('mng.collapsed.197')`), await ev(`localStorage.getItem('mng.collapsed.164')`)],
-    [[["Cloth", "3", "true"], ["Bags", "1", "false"], ["Other", "3", "true"]], ["Bolt of Linen Cloth x2", "Brown Linen Shirt", "Brown Linen Robe", "Dual Thing", "Plain Thing", "Recipe 9999"], '["11"]', null]);
-  await selectRow("Brown Linen Robe");
+  // Folds: remembered per profession. The known "Weapons" and the "Weapons" inside Not learned fold independently.
+  await clickTab("Blacksmithing");
+  const store = (id) => ev(`localStorage.getItem('mng.collapsed.${id}')`);
+  await click('.cathead[data-cat="1"]');
+  eq("fold known Weapons: its rows go, the Weapons inside Not learned stay open, stored for the profession only",
+    [await heads(), await subHeads(), await names(), await store(164), await store(197)],
+    [[["Weapons", "1", "false"], ["Season of Discovery", "1", "true"], ["Armor", "1", "true"]], [["Weapons", "2", "true"], ["Armor", "1", "true"]],
+      ["Dual Thing", "Copper Bracers", "Copper Sword", "Bronze Axe", "Iron Buckle"], '["1"]', null]);
+  await click('.cathead[data-cat="u:1"]');
+  eq("fold Weapons inside Not learned: known Weapons stays folded, stored with the u: prefix",
+    [await heads(), await subHeads(), await names(), await store(164)],
+    [[["Weapons", "1", "false"], ["Season of Discovery", "1", "true"], ["Armor", "1", "true"]], [["Weapons", "2", "false"], ["Armor", "1", "true"]],
+      ["Dual Thing", "Copper Bracers", "Iron Buckle"], '["1","u:1"]']);
+  await selectRow("Copper Bracers");
   await key("ArrowDown", "ArrowDown", 40);
-  eq("ArrowDown skips the folded category", await selectedRows(), ["Dual Thing"]);
+  eq("ArrowDown skips the folded inner category", await selectedRows(), ["Iron Buckle"]);
   await loadCat();
-  await clickTab("Tailoring");
-  eq("fold is remembered after a reload", await heads(), [["Cloth", "3", "true"], ["Bags", "1", "false"], ["Other", "3", "true"]]);
-  await click(".cathead", 1);
-  eq("fold: header opens again", (await heads())[1], ["Bags", "1", "true"]);
+  await clickTab("Blacksmithing");
+  eq("both folds are remembered after a reload", [await heads(), await subHeads()],
+    [[["Weapons", "1", "false"], ["Season of Discovery", "1", "true"], ["Armor", "1", "true"]], [["Weapons", "2", "false"], ["Armor", "1", "true"]]]);
+  await click('.cathead[data-cat="1"]');
+  await click('.cathead[data-cat="u:1"]');
+  eq("fold: both open again", [await heads(), await subHeads(), await store(164)],
+    [[["Weapons", "1", "true"], ["Season of Discovery", "1", "true"], ["Armor", "1", "true"]], [["Weapons", "2", "true"], ["Armor", "1", "true"]], "[]"]);
+  await click(".cathead.sechead");
+  eq("fold Not learned: section header closed, no inner headers or not learned rows, stored",
+    [await secHead(), await subHeads(), await names(), await store(164)],
+    [[["Not learned", "3", "false"]], [], ["Copper Mace", "Dual Thing", "Copper Bracers"], '["notlearned"]']);
+  await selectRow("Copper Bracers");
+  await key("ArrowDown", "ArrowDown", 40);
+  eq("ArrowDown skips the folded section: stays on the last known row", await selectedRows(), ["Copper Bracers"]);
+  await loadCat();
+  await clickTab("Blacksmithing");
+  eq("section fold is remembered after a reload", [await secHead(), await names()], [[["Not learned", "3", "false"]], ["Copper Mace", "Dual Thing", "Copper Bracers"]]);
+  await click(".cathead.sechead");
+  eq("section opens again with its inner folds as they were", [await secHead(), await subHeads()],
+    [[["Not learned", "3", "true"]], [["Weapons", "2", "true"], ["Armor", "1", "true"]]]);
+  await ev(`localStorage.clear()`);
 
-  // Checkbox
-  eq("checkbox: on by default", await ev(`[document.getElementById('showunknown').checked, document.getElementById('showunknown-label').hidden]`), [true, false]);
-  await click("#showunknown");
-  eq("checkbox off: unknown rows and empty headers hidden, choice stored",
-    [await names(), (await heads()).map((h) => h[0]), await ev(`localStorage.getItem('mng.showUnknown')`)],
-    [["Bolt of Linen Cloth x2", "Brown Linen Shirt", "Brown Linen Robe", "Dual Thing", "Plain Thing", "Recipe 9999"], ["Cloth", "Other"], "0"]);
-  await loadCat();
-  eq("checkbox choice is remembered after a reload", await ev(`document.getElementById('showunknown').checked`), false);
-  await setSearch("copper");
-  eq("search follows the checkbox (off): no unknown Copper Sword", await names(), ["Copper Bracers", "Copper Mace"]);
-  await click("#showunknown");
-  eq("search follows the checkbox (on); results grouped by profession only, no category headers",
-    [await groups(), await names(), await ev(`document.querySelectorAll('#list .cathead').length`)],
-    [["Blacksmithing"], ["Copper Bracers", "Copper Mace", "Copper Sword"], 0]);
+  // Search: grouped by profession only; known matches first, then not learned (grey), each by name; no headers
+  await setSearch("e");
+  eq("search: known matches first then not learned ones (grey) in the Blacksmithing group, no headers",
+    [await groups(), await ev(`[...document.querySelectorAll('#list .rgroup')].find(g => g.querySelector('h2').textContent === 'Blacksmithing') && [...[...document.querySelectorAll('#list .rgroup')].find(g => g.querySelector('h2').textContent === 'Blacksmithing').querySelectorAll('.recipe')].map(e => [e.textContent, e.classList.contains('unknown')])`),
+      await ev(`document.querySelectorAll('#list .cathead').length`)],
+    [["Blacksmithing", "Enchanting", "Tailoring", "Zz" + XSS],
+      [["Copper Bracers", false], ["Copper Mace", false], ["Bronze Axe", true], ["Copper Sword", true], ["Iron Buckle", true]], 0]);
   await setSearch("#e");
-  eq("# term never matches an unknown recipe", await names(), ["Copper Bracers", "Bolt of Linen Cloth x2", "Brown Linen Robe", "Brown Linen Shirt"]);
+  eq("# term never matches a not learned recipe", await names(), ["Copper Bracers", "Bolt of Linen Cloth x2", "Brown Linen Robe", "Brown Linen Shirt"]);
   await setSearch("");
 
   // Gaps: a profession with no recipes.json entry, a spell recipe in cat mode, corrupt stored values
@@ -833,24 +860,24 @@ async function main() {
   await loadCat();
   await clickTab("Enchanting");
   await selectRow("Enchant 2H Weapon - Greater Impact");
-  eq("spell recipe (no output) in cat mode: header and detail",
-    [await heads(), await detailName(), await knownRows()], [[["Enchant Weapon", "1", "true"]], "Enchant 2H Weapon - Greater Impact", [["Ana", "14/10 17:46"]]]);
+  eq("spell recipe (no output) in cat mode: header and detail; no Not learned section when the guild knows every recipe",
+    [await heads(), await detailName(), await knownRows(), await secHead()], [[["Enchant Weapon", "1", "true"]], "Enchant 2H Weapon - Greater Impact", [["Ana", "14/10 17:46"]], []]);
   for (const bad of ["not json{", '{"a":1}', '"x"', "[null]"]) {
-    await ev(`(() => { localStorage.setItem('mng.collapsed.197', ${JSON.stringify(bad)}); localStorage.setItem('mng.showUnknown', 'garbage'); })()`);
+    await ev(`(() => { localStorage.setItem('mng.collapsed.197', ${JSON.stringify(bad)}); })()`);
     await loadCat();
     await clickTab("Tailoring");
-    eq("corrupt stored fold and checkbox values (" + bad + "): defaults apply", [await heads(), await ev(`document.getElementById('showunknown').checked`), await ev(`document.getElementById('error').hidden`)],
-      [[["Cloth", "3", "true"], ["Bags", "1", "true"], ["Other", "3", "true"]], true, true]);
+    eq("corrupt stored fold values (" + bad + "): defaults apply, Not learned open", [await heads(), await secHead(), await subHeads(), await ev(`document.getElementById('error').hidden`)],
+      [[["Cloth", "3", "true"], ["Other", "3", "true"]], [["Not learned", "1", "true"]], [["Bags", "1", "true"]], true]);
   }
   await ev(`localStorage.clear()`);
 
   // recipes.json missing, hanging or unusable: the flat list, no error box
   const errsCat = consoleErrors.length;
-  const flatState = async () => [await names(), await ev(`document.querySelectorAll('#list .cathead').length`), await ev(`document.getElementById('showunknown-label').hidden`), await ev(`document.getElementById('error').hidden`), await ev(`document.getElementById('status').textContent`)];
+  const flatState = async () => [await names(), await ev(`document.querySelectorAll('#list .cathead').length`), await ev(`document.getElementById('error').hidden`), await ev(`document.getElementById('status').textContent`)];
   for (const page of ["/catfail.html", "/catbad.html", "/catbad2.html", "/catbad3.html", "/catbad4.html"]) {
     await loadCat(page);
-    eq("recipes.json fails (" + page + "): flat list, no headers, no checkbox, no error box, status line says so",
-      await flatState(), [["Copper Bracers", "Copper Mace", "Dual Thing"], 0, true, true, "3 recipes (recipe list not loaded)"]);
+    eq("recipes.json fails (" + page + "): flat list, no headers, no error box, status line says so",
+      await flatState(), [["Copper Bracers", "Copper Mace", "Dual Thing"], 0, true, "3 recipes (recipe list not loaded)"]);
   }
   // A recipes.json that never answers: typing meanwhile shows nothing, then the flat list comes within the timeout (4 s in site.js).
   const tHang = Date.now();
@@ -862,7 +889,7 @@ async function main() {
   await waitFor(`document.querySelectorAll('#list .recipe').length > 0`, "flat list after the recipes timeout");
   const hangMs = Date.now() - tHang;
   eq("recipes.json hangs: nothing shown while waiting, then the flat list with the typed search, no error box",
-    [midWait, await flatState(), hangMs < 8000], [[], [["Copper Bracers", "Copper Mace"], 0, true, true, "2 recipes (recipe list not loaded)"], true]);
+    [midWait, await flatState(), hangMs < 8000], [[], [["Copper Bracers", "Copper Mace"], 0, true, "2 recipes (recipe list not loaded)"], true]);
   // Only the 404 of the missing file is expected: nothing else may have been logged.
   const expected404 = (e) => /status of 404/.test(e) && e.includes("/missing.json");
   const newErrs = consoleErrors.splice(errsCat).filter((e) => !expected404(e));

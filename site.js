@@ -16,11 +16,14 @@ let currentTab = null; // profession ID string
 let query = "";
 let visible = []; // [{prof, rec}] in list order
 let selected = -1; // index into visible
-const SHOW_UNKNOWN_KEY = "mng.showUnknown";
+// Stored folds of a profession (mng.collapsed.<profId>): a list of ids. A known
+// category is its plain id ("10", "other"), the "Not learned" section is
+// NOT_LEARNED, a category inside it is UNLEARNED_CAT + id ("u:10").
 const COLLAPSED_PREFIX = "mng.collapsed.";
+const NOT_LEARNED = "notlearned";
+const UNLEARNED_CAT = "u:";
 let recipesFailed = false; // recipes.json was asked for and did not load
 const RECIPES_TIMEOUT_MS = 4000; // wait for recipes.json this long
-let showUnknown = true; // rows of recipes that no member knows
 
 function el(tag, cls, text) {
   const e = document.createElement(tag);
@@ -473,15 +476,18 @@ function unknownRecipe(id) {
 
 const catName = (n) => (n === "SEASON OF DISCOVERY" ? "Season of Discovery" : n);
 
-// A profession as categories in the order of recipes.json: [{id, name, recs}].
-// The last one, "Other", holds guild recipes that recipes.json does not list
-// for it. Null when recipes.json has no entry for the profession.
+// A profession as categories in the order of recipes.json:
+// { known: [{id, name, recs}], notLearned: [{id, name, recs}] }. Only
+// categories with rows are listed. The last known one, "Other", holds guild
+// recipes that recipes.json does not list for it. Null when recipes.json has
+// no entry for the profession.
 function recipeSections(profId) {
   const rp = recipesDb && Object.hasOwn(recipesDb.professions, profId) ? recipesDb.professions[profId] : null;
   if (!rp) return null;
   const byId = new Map(recipesOf(profId).map((r) => [Number(r.id), r]));
   const placed = new Set();
-  const sections = [];
+  const known = [];
+  const notLearned = [];
   for (const c of rp.categories) {
     const recs = [];
     for (const sid of c.recipes) {
@@ -491,20 +497,25 @@ function recipeSections(profId) {
       placed.add(sid);
       recs.push(rec);
     }
-    sections.push({ id: String(c.id), name: catName(c.name), recs });
+    const id = String(c.id);
+    const name = catName(c.name);
+    const k = recs.filter((r) => !r.unknown);
+    const u = recs.filter((r) => r.unknown);
+    if (k.length) known.push({ id, name, recs: k });
+    if (u.length) notLearned.push({ id: UNLEARNED_CAT + id, name, recs: u });
   }
   const other = [...byId.values()].filter((r) => !placed.has(Number(r.id))).sort(byName);
-  if (other.length) sections.push({ id: "other", name: "Other", recs: other });
-  return sections;
+  if (other.length) known.push({ id: "other", name: "Other", recs: other });
+  return { known, notLearned };
 }
 
-const shown = (rec) => !rec.unknown || showUnknown;
-
-// Recipes of a profession for the search: no categories.
+// Recipes of a profession for the search: no categories. Known ones first,
+// then the not learned ones, each by name.
 function allRecipes(profId) {
   const sections = recipeSections(profId);
   if (!sections) return recipesOf(profId);
-  return sections.flatMap((s) => s.recs).sort(byName);
+  const recs = [...sections.known, ...sections.notLearned].flatMap((s) => s.recs);
+  return [...recs.filter((r) => !r.unknown).sort(byName), ...recs.filter((r) => r.unknown).sort(byName)];
 }
 
 function loadCollapsed(profId) {
@@ -756,8 +767,8 @@ function toggleCat(id) {
   if (head) head.focus({ preventScroll: true });
 }
 
-// `keep`: render again with the same selection and scroll position (a fold or
-// the checkbox changed), not as a new view.
+// `keep`: render again with the same selection and scroll position (a fold
+// changed), not as a new view.
 function renderList(keep) {
   const list = $("list");
   const box = $("listbox");
@@ -775,7 +786,7 @@ function renderList(keep) {
   if (query.trim()) {
     const pq = parseQuery(query);
     for (const p of professionList()) {
-      const recs = allRecipes(p.id).filter((r) => shown(r) && matches(r, pq));
+      const recs = allRecipes(p.id).filter((r) => matches(r, pq));
       if (!recs.length) continue;
       const group = el("div", "rgroup");
       group.setAttribute("role", "group");
@@ -793,27 +804,38 @@ function renderList(keep) {
       addRows(box, recipesOf(currentTab), currentTab);
     } else {
       const collapsed = loadCollapsed(currentTab);
-      for (const s of sections) {
-        const recs = s.recs.filter(shown);
-        if (!recs.length) continue;
-        const open = !collapsed.has(s.id);
+      // A foldable group: header button (id = stored id) and, when open, `fill`
+      // puts the content in a div of class `rowsClass`.
+      const addGroup = (parent, id, name, count, cls, rowsClass, fill) => {
+        const open = !collapsed.has(id);
         const group = el("div", "rgroup");
         group.setAttribute("role", "group");
-        const head = el("button", "cathead");
+        const head = el("button", cls);
         head.type = "button";
-        head.dataset.cat = s.id;
-        head.id = "head-" + s.id;
+        head.dataset.cat = id;
+        head.id = "head-" + id;
         head.setAttribute("aria-expanded", open ? "true" : "false");
-        head.append(el("span", "arrow", "\u25BE"), el("span", "catname", s.name), el("span", "catcount", String(recs.length)));
-        head.addEventListener("click", () => toggleCat(s.id));
+        head.append(el("span", "arrow", "\u25BE"), el("span", "catname", name), el("span", "catcount", String(count)));
+        head.addEventListener("click", () => toggleCat(id));
         group.setAttribute("aria-labelledby", head.id);
         group.appendChild(head);
         if (open) {
-          const rows = el("div", "catrows");
-          addRows(rows, recs, currentTab);
+          const rows = el("div", rowsClass);
+          fill(rows);
           group.appendChild(rows);
         }
-        box.appendChild(group);
+        parent.appendChild(group);
+      };
+      for (const s of sections.known) {
+        addGroup(box, s.id, s.name, s.recs.length, "cathead", "catrows", (rows) => addRows(rows, s.recs, currentTab));
+      }
+      if (sections.notLearned.length) {
+        const total = sections.notLearned.reduce((n, s) => n + s.recs.length, 0);
+        addGroup(box, NOT_LEARNED, "Not learned", total, "cathead sechead", "secrows", (rows) => {
+          for (const s of sections.notLearned) {
+            addGroup(rows, s.id, s.name, s.recs.length, "cathead sub", "catrows sub", (r) => addRows(r, s.recs, currentTab));
+          }
+        });
       }
     }
     const ts = newestSave(currentTab);
@@ -1048,15 +1070,6 @@ async function init() {
     else next = Math.max(0, Math.min(last, selected + (e.key === "ArrowDown" ? 1 : -1)));
     select(next, true, true);
   });
-  try {
-    showUnknown = localStorage.getItem(SHOW_UNKNOWN_KEY) !== "0";
-  } catch (e) { /* storage blocked: the default */ }
-  $("showunknown").checked = showUnknown;
-  $("showunknown").addEventListener("change", (e) => {
-    showUnknown = e.target.checked;
-    try { localStorage.setItem(SHOW_UNKNOWN_KEY, showUnknown ? "1" : "0"); } catch (err) { /* not kept */ }
-    renderList(true);
-  });
   const recipesUrl = document.querySelector('meta[name="recipes-url"]')?.content;
   const recipesLoad = recipesUrl ? loadRecipes(recipesUrl) : Promise.resolve();
   const dataUrl = document.querySelector('meta[name="data-url"]')?.content || "data.json";
@@ -1075,7 +1088,6 @@ async function init() {
   // result list shows first and then changes.
   await recipesLoad;
   data = loaded;
-  $("showunknown-label").hidden = !recipesDb;
   const profs = professionList();
   currentTab = profs.length ? profs[0].id : null;
   render();
