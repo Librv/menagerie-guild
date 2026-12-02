@@ -85,8 +85,9 @@ h2.group { margin: 0; padding: 4px 8px; color: var(--gold); font-size: 15px; fon
 .cathead { position: relative; padding-right: 64px; }
 .cathead .catname { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cathead .catcount { position: absolute; left: calc(100% - 48px); top: 50%; transform: translateY(-50%); color: #c8c8c8; font-weight: 400; font-variant-numeric: tabular-nums; }
-/* !important: the Wowhead stylesheet sets ".q1 { color: ... !important }" on the quality classes. */
-.recipe.unknown .rname { color: var(--dim) !important; }
+/* A not learned name keeps its quality color (also the !important one of the Wowhead stylesheet),
+   dimmed: less saturation and opacity. */
+.recipe.unknown .rname { filter: saturate(0.6); opacity: 0.6; }
 .recipe.unknown .iconframe { opacity: 0.5; }
 .recipe:nth-of-type(even) { background: var(--stripe); }
 .recipe:hover { background: var(--hover); }

@@ -785,23 +785,27 @@ async function main() {
   await selectRow("Copper Sword");
   await waitFor(`document.getElementById('detail').innerText.includes('1x L')`, "reagent names from Wowhead");
   const sword = await detailText();
-  // The live Wowhead stylesheet (universal.css) has ".q1 { color: #fff !important }": the grey must win over it.
-  const greyUnderWowhead = await ev(`(() => {
-    const st = document.createElement('style');
-    st.textContent = '.q1 { color: #fff !important; }';
-    document.head.appendChild(st);
+  // A not learned name keeps its quality color, dimmed (filter and opacity), with the site's own
+  // quality class and under the live Wowhead stylesheet (universal.css, ".q3 { color: #0070dd !important }").
+  const rareNotLearned = await ev(`(() => {
     const n = document.querySelector('#list .recipe.unknown .rname');
-    n.classList.add('q1');
-    const c = getComputedStyle(n).color;
-    n.classList.remove('q1');
+    const look = () => { const s = getComputedStyle(n); return [s.color, s.filter !== 'none', Number(s.opacity) < 1]; };
+    const was = n.className;
+    n.className = 'rname q3';
+    const own = look();
+    const st = document.createElement('style');
+    st.textContent = '.q3 { color: #0070dd !important; }';
+    document.head.appendChild(st);
+    const wh = look();
+    n.className = was;
     st.remove();
-    return c;
+    return [own, wh];
   })()`);
-  eq("not learned recipe: greyed row (also under the Wowhead quality colours), \"Nobody\" in the Known by list (not in the heading), reagents named by Wowhead when data.json has no name",
-    [await ev(`getComputedStyle(document.querySelector('#list .recipe.unknown .rname')).color`), greyUnderWowhead,
+  eq("not learned recipe: dimmed row that keeps its quality color (also under the Wowhead quality colours), \"Nobody\" in the Known by list (not in the heading), reagents named by Wowhead when data.json has no name",
+    [rareNotLearned,
       await ev(`[...document.querySelectorAll('#detail h3.section')].map(e => e.textContent).filter(t => t.startsWith('Known by'))`),
       await ev(`[...document.querySelectorAll('#detail .known')].map(e => e.textContent)`), sword.includes("4x Copper Ingot")],
-    ["rgb(128, 128, 128)", "rgb(128, 128, 128)", ["Known by:"], ["Nobody"], true]);
+    [[["rgb(0, 112, 221)", true, true], ["rgb(0, 112, 221)", true, true]], ["Known by:"], ["Nobody"], true]);
   await clickTab("Tailoring");
   eq("Other is the last known category and holds guild recipes recipes.json lacks; Not learned comes after it", [await heads(), await secHead(), await subHeads(), await names()],
     [[["Cloth", "3", "true"], ["Other", "3", "true"]], [["Not learned", "1", "true"]], [["Bags", "1", "true"]],
