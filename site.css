@@ -128,7 +128,7 @@ h2.group { margin: 0; padding: 4px 8px; color: var(--gold); font-size: 15px; fon
 .tl-gold { color: #ffd100; }
 .tl-blue { color: #66bbff; }
 .tl-transmog { color: #ff80ff; }
-.section { margin: 10px 0 4px; color: var(--gold); font-size: 13px; font-weight: 600; border-bottom: 1px solid var(--divider); }
+.section { margin: 10px 0 4px; padding-bottom: 4px; color: var(--gold); font-size: 13px; font-weight: 600; border-bottom: 1px solid var(--divider); }
 .rlink { display: flex; align-items: center; gap: 10px; color: inherit; text-decoration: none; }
 .rlink:hover .rtext { text-decoration: underline; }
 .reagent { display: flex; align-items: center; gap: 10px; margin: 0 1px 8px; color: #bfbfbf; font-size: 15px; }
