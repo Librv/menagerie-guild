@@ -9,17 +9,20 @@
 <meta name="recipes-url" content="https://gist.githubusercontent.com/Librv/a229a76ded57b22ddd1de07ac980ec3b/raw/recipes.json">
 <title>Menagerie: Guild recipes</title>
 <link rel="icon" href="data:,">
-<link rel="stylesheet" href="site.css?v=1.2.0">
+<link rel="stylesheet" href="site.css?v=1.3.0">
 </head>
 <body>
 <div id="app">
   <header class="titlebar">
     <h1>Menagerie: Guild recipes</h1>
-    <span id="version" class="version">v1.2.0</span>
+    <span id="version" class="version">v1.3.0</span>
   </header>
   <div class="toprow">
     <div class="searchcol">
-      <label class="searchall"><input id="searchall" type="checkbox" checked> Search across all professions</label>
+      <div class="searchopts">
+        <label class="searchopt searchall"><input id="searchall" type="checkbox" checked> Search across all professions</label>
+        <label class="searchopt searchunlearned"><input id="searchunlearned" type="checkbox" checked> Search not learned recipes</label>
+      </div>
       <input id="search" type="search" placeholder="Search: name #tooltip text #more text" aria-label="Search recipes" autocomplete="off">
     </div>
     <section id="share" class="share">
@@ -45,7 +48,7 @@
     <div id="detail" class="pane detail"></div>
   </main>
 </div>
-<script src="site.js?v=1.2.0"></script>
+<script src="site.js?v=1.3.0"></script>
 <script src="https://wow.zamimg.com/js/tooltips.js" defer></script>
 </body>
 </html>

@@ -950,6 +950,28 @@ async function main() {
   await ev(`localStorage.setItem('mng.searchAll', "garbage")`);
   await loadCat();
   eq("corrupt stored scope means on", await box(), true);
+
+  // Not learned checkbox: off = a query skips the not learned recipes
+  const ubox = () => ev(`document.getElementById('searchunlearned').checked`);
+  const unknownRows = () => ev(`document.querySelectorAll('#list .recipe.unknown').length`);
+  eq("not learned checkbox: label on by default, nothing stored", [await ubox(), await ev(`document.querySelector('label.searchunlearned').textContent.trim()`), await ev(`localStorage.getItem('mng.searchUnlearned')`)],
+    [true, "Search not learned recipes", null]);
+  await setSearch("copper");
+  eq("not learned on: All view finds not learned recipes", (await names()).includes("Copper Sword"), true);
+  await click("#searchunlearned");
+  eq("not learned off: All view shows known matches only", [await ubox(), await unknownRows(), (await names()).includes("Copper Mace")], [false, 0, true]);
+  await setSearch("");
+  await clickTab("Blacksmithing");
+  await toggleScope();
+  await setSearch("copper");
+  eq("not learned off, scope off: no Not learned section in the tab results", [await secHead(), await names()], [[], ["Copper Mace", "Copper Bracers"]]);
+  await setSearch("");
+  eq("not learned off: the tab without a query still shows the Not learned section", (await secHead()).length, 1);
+  await loadCat();
+  eq("not learned choice is remembered after a reload", [await ubox(), await ev(`localStorage.getItem('mng.searchUnlearned')`)], [false, "false"]);
+  await ev(`localStorage.setItem('mng.searchUnlearned', "garbage")`);
+  await loadCat();
+  eq("corrupt stored not learned choice means on", await ubox(), true);
   await ev(`localStorage.clear()`);
   await loadCat("/order.html");
   eq("known by: oldest save first, equal times by name, missing savedAt last (against name order)",

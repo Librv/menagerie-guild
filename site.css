@@ -34,9 +34,10 @@ input, button {
 #search { width: 100%; min-width: 0; }
 .searchcol { display: contents; }
 /* The left padding (the 1px border of the input) puts the box at the inner left edge of #search.
-   align-self: start keeps the label on the first line of the share instructions when they wrap. */
-.searchall { grid-column: 1; grid-row: 1; align-self: start; padding-left: 1px; cursor: pointer; color: var(--light); }
-.searchall input { accent-color: var(--gold); vertical-align: middle; width: 1em; height: 1em; margin: 0 6px 0 0; padding: 0; }
+   align-self: start keeps the labels on the first line of the share instructions when they wrap. */
+.searchopts { grid-column: 1; grid-row: 1; align-self: start; display: flex; flex-wrap: wrap; gap: 4px 18px; padding-left: 1px; }
+.searchopt { cursor: pointer; color: var(--light); }
+.searchopt input { accent-color: var(--gold); vertical-align: middle; width: 1em; height: 1em; margin: 0 6px 0 0; padding: 0; }
 #search { grid-column: 1; grid-row: 2; }
 button { cursor: pointer; }
 button:hover { background: var(--hover); }

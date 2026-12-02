@@ -15,6 +15,7 @@ let recipesDb = null; // recipes.json (all recipes by profession and category), 
 let currentTab = null; // profession ID string
 let query = "";
 let searchAll = true; // search all professions (All view) or only the selected tab
+let searchUnlearned = true; // a query also matches not learned recipes
 let visible = []; // [{prof, rec}] in list order
 let selected = -1; // index into visible
 // Stored folds of a profession (mng.collapsed.<profId>): a list of ids. A known
@@ -22,6 +23,7 @@ let selected = -1; // index into visible
 // NOT_LEARNED, a category inside it is UNLEARNED_CAT + id ("u:10").
 const COLLAPSED_PREFIX = "mng.collapsed.";
 const SEARCH_ALL_KEY = "mng.searchAll";
+const SEARCH_UNLEARNED_KEY = "mng.searchUnlearned";
 const NOT_LEARNED = "notlearned";
 const UNLEARNED_CAT = "u:";
 let recipesFailed = false; // recipes.json was asked for and did not load
@@ -544,6 +546,7 @@ function parseQuery(q) {
 }
 
 function matches(rec, pq) {
+  if (rec.unknown && !searchUnlearned) return false;
   if (pq.name && !rec.name.toLowerCase().includes(pq.name)) return false;
   if (!pq.terms.length) return true;
   if (rec.unknown) return false; // no addon tip
@@ -1103,6 +1106,13 @@ async function init() {
   $("searchall").addEventListener("change", (e) => {
     searchAll = e.target.checked;
     try { localStorage.setItem(SEARCH_ALL_KEY, String(searchAll)); } catch (err) { /* storage blocked: not kept */ }
+    render();
+  });
+  try { searchUnlearned = localStorage.getItem(SEARCH_UNLEARNED_KEY) !== "false"; } catch (e) { /* storage blocked: on */ }
+  $("searchunlearned").checked = searchUnlearned;
+  $("searchunlearned").addEventListener("change", (e) => {
+    searchUnlearned = e.target.checked;
+    try { localStorage.setItem(SEARCH_UNLEARNED_KEY, String(searchUnlearned)); } catch (err) { /* storage blocked: not kept */ }
     render();
   });
   $("search").addEventListener("input", (e) => {
