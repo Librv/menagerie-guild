@@ -33,7 +33,7 @@ input, button {
 #search { width: 100%; min-width: 0; }
 button { cursor: pointer; }
 button:hover { background: var(--hover); }
-.tabs { display: flex; flex-wrap: wrap; gap: 4px; }
+.tabs { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 10px; }
 .tab { padding: 4px 12px; }
 .tab[aria-pressed="true"] { color: var(--gold); border-bottom-color: var(--gold); }
 .profline { display: flex; justify-content: space-between; align-items: center; gap: 12px; color: var(--detail); border-bottom: 1px solid var(--divider); padding-bottom: 4px; }
@@ -95,6 +95,10 @@ h2.group { margin: 0; padding: 4px 8px; color: var(--gold); font-size: 15px; fon
 .recipe:focus-visible { outline: 1px solid var(--gold); outline-offset: -1px; }
 .nomatch, .empty { color: var(--dim); padding: 8px; }
 .dname { margin: 0 0 8px; color: #ffffff; font-size: 28px; line-height: 1.2; font-weight: 400; }
+.whpage { display: inline-flex; margin-left: 10px; padding: 2px; border: 0; background: none; vertical-align: middle; color: var(--dim); cursor: pointer; }
+.whpage:hover, .whpage:focus-visible { color: var(--gold); }
+.whpage:focus-visible { outline: 1px solid var(--gold); outline-offset: 2px; }
+.whpage svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 .itemrow { display: flex; align-items: flex-start; gap: 6px; margin: 0 0 10px; }
 /* Icon frame as on Wowhead: the icon image at its native size, with a border
    image drawn over it. Sizes: small 26px (18px icon), medium 44px (36px),

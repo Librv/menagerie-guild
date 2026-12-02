@@ -630,6 +630,29 @@ function addonTipBox(rec) {
 
 let detailToken = 0; // a late Wowhead answer is ignored when the detail changed
 
+// Small "open on Wowhead" icon for a ref (see whRefOfRecipe): opens the Forever
+// page of the item, or of the spell for a recipe with no output item, in a new
+// tab. A button, not a link: the Wowhead widget (tooltips.js) shows its item
+// tooltip on every wowhead.com link, and this icon only says where it goes.
+function whPageLink(ref) {
+  const a = el("button", "whpage");
+  a.type = "button";
+  const url = "https://www.wowhead.com/forever/" + (typeof ref === "string" ? "spell=" + ref.slice(1) : "item=" + ref);
+  a.addEventListener("click", () => window.open(url, "_blank", "noopener,noreferrer"));
+  a.title = "Open on Wowhead";
+  a.setAttribute("aria-label", "Open on Wowhead");
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("viewBox", "0 0 16 16");
+  svg.setAttribute("aria-hidden", "true");
+  const path = document.createElementNS(ns, "path");
+  // Box with an arrow out of its top right corner (the usual "external link" sign).
+  path.setAttribute("d", "M9 2h5v5M14 2 7 9M12 9v4.5a.5.5 0 0 1-.5.5h-9a.5.5 0 0 1-.5-.5v-9a.5.5 0 0 1 .5-.5H7");
+  svg.appendChild(path);
+  a.appendChild(svg);
+  return a;
+}
+
 function renderDetail() {
   const box = $("detail");
   box.textContent = "";
@@ -641,7 +664,10 @@ function renderDetail() {
     return;
   }
   const { rec } = item;
-  box.appendChild(el("h2", "dname", rec.name));
+  const ref = whRefOfRecipe(rec);
+  const title = el("h2", "dname", rec.name);
+  if (ref !== undefined) title.appendChild(whPageLink(ref));
+  box.appendChild(title);
   const itemRow = el("div", "itemrow");
   const bigIcon = iconFrame("", "large");
   itemRow.appendChild(bigIcon);
@@ -649,7 +675,6 @@ function renderDetail() {
   // The addon tip shows while Wowhead loads and when it has no data.
   const fallback = addonTipBox(rec);
   if (fallback) itemRow.appendChild(fallback);
-  const ref = whRefOfRecipe(rec);
   withItem(ref, true, alive, (e) => {
     showIcon(bigIcon, e, "large");
     const wt = wtipOf(ref);

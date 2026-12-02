@@ -751,6 +751,24 @@ async function main() {
   await idle();
   eq("string id s5 as output and reagent: no spell request, no item request, no error",
     [spellLog.slice(markSpell).includes(5), netherLog.slice(markItem).includes(5), consoleErrors.slice(errsBefore)], [false, false, []]);
+  // Wowhead page icon right of the detail title: opens the item page, or the spell page for a
+  // recipe with no output item, in a new tab; none for an output that is not a valid item id.
+  // A button, not a wowhead.com link, so the Wowhead widget gives it no item tooltip.
+  const whPage = () => ev(`(() => {
+    const b = document.querySelector('#detail h2.dname .whpage');
+    if (!b) return null;
+    const open = window.open;
+    let got = null;
+    window.open = (...a) => { got = a; return null; };
+    b.click();
+    window.open = open;
+    return [b.tagName, got, b.title, b.getAttribute('aria-label'), document.querySelectorAll('#detail h2.dname a').length, document.querySelector('#detail h2.dname').textContent];
+  })()`);
+  const hostilePage = await whPage();
+  await selectRow("Ench A");
+  eq("Wowhead page icon: spell page for a recipe with no output, none for the string output s5",
+    [await whPage(), hostilePage],
+    [["BUTTON", ["https://www.wowhead.com/forever/spell=13937", "_blank", "noopener,noreferrer"], "Open on Wowhead", "Open on Wowhead", 0, "Ench A"], null]);
 
   // Categories and not learned recipes (recipes.json, the cat pages). Fixture: Blacksmithing has
   // Weapons (known Mace; not learned Sword, Axe), a SEASON OF DISCOVERY category and Armor
@@ -806,6 +824,8 @@ async function main() {
       await ev(`[...document.querySelectorAll('#detail h3.section')].map(e => e.textContent).filter(t => t.startsWith('Known by'))`),
       await ev(`[...document.querySelectorAll('#detail .known')].map(e => e.textContent)`), sword.includes("4x Copper Ingot")],
     [[["rgb(0, 112, 221)", true, true], ["rgb(0, 112, 221)", true, true]], ["Known by:"], ["Nobody"], true]);
+  eq("Wowhead page icon: item page of the output item, also for a not learned recipe",
+    await whPage(), ["BUTTON", ["https://www.wowhead.com/forever/item=9501", "_blank", "noopener,noreferrer"], "Open on Wowhead", "Open on Wowhead", 0, "Copper Sword"]);
   await clickTab("Tailoring");
   eq("Other is the last known category and holds guild recipes recipes.json lacks; Not learned comes after it", [await heads(), await secHead(), await subHeads(), await names()],
     [[["Cloth", "3", "true"], ["Other", "3", "true"]], [["Not learned", "1", "true"]], [["Bags", "1", "true"]],
