@@ -89,6 +89,11 @@ fs.writeFileSync(path.join(siteDir, "bad.html"), plainHtml.replace(dataUrlMeta, 
 fs.writeFileSync(path.join(siteDir, "spell.json"), JSON.stringify({ professions: { 1: "E" }, members: { m: { 1: { savedAt: 1795383147, recipes: [13937, 14000, 15000] } } },
   recipes: { 13937: { name: "Ench A", tip: "Ench A\nAddon fallback line" }, 14000: { name: "Ench B", tip: "Ench B\nKept addon line" }, 15000: { name: "Hostile", output: "s5", reagents: [["s5", 1]] } }, items: {} }));
 fs.writeFileSync(path.join(siteDir, "spell.html"), plainHtml.replace(dataUrlMeta, "$1spell.json$2"));
+// Known by order: oldest save first, equal times by name, missing savedAt last. Name order differs from time order.
+fs.writeFileSync(path.join(siteDir, "order.json"), JSON.stringify({ professions: { 1: "E" }, members: {
+  Amy: { 1: { savedAt: 2000, recipes: [5] } }, Bob: { 1: { recipes: [5] } }, Cy: { 1: { savedAt: 2000, recipes: [5] } }, Zed: { 1: { savedAt: 1000, recipes: [5] } } },
+  recipes: { 5: { name: "R", reagents: [] } }, items: {} }));
+fs.writeFileSync(path.join(siteDir, "order.html"), plainHtml.replace(dataUrlMeta, "$1order.json$2"));
 // A guild profession (1) that recipes.json does not list.
 fs.writeFileSync(path.join(siteDir, "catnoprof.html"), indexHtml.replace(dataUrlMeta, "$1spell.json$2").replace(recipesUrlMeta, "$1recipes.json$2"));
 
@@ -343,7 +348,7 @@ async function main() {
   check("missing item shown as 'Item <id>'", bracers.includes("6x Item 2840"), bracers);
   eq("member in both professions uses per-profession date",
     await ev(`[...document.querySelectorAll('#detail .known')].map(e => e.children[1].textContent)`),
-    ["05/01 12:00", "29/12 09:20"]);
+    ["29/12 09:20", "05/01 12:00"]);
 
   const WHITE = "rgb(255, 255, 255)";
   const GREEN = "rgb(30, 255, 0)";
@@ -486,17 +491,18 @@ async function main() {
   eq("onerror never fired", await ev(`typeof window.__xss`), "undefined");
 
   // Layout
-  const geo = () => ev(`(() => { const r = (id) => document.getElementById(id).getBoundingClientRect(); const l = r('list'), d = r('detail'), s = r('search'), h = r('share'); return {sr: s.right, sb: s.bottom, hl: h.left, ht: h.top, sh: document.documentElement.scrollHeight, ih: innerHeight, lr: l.right, lb: l.bottom, dl: d.left, dt: d.top, lw: l.width}; })()`);
+  const geo = () => ev(`(() => { const r = (id) => document.getElementById(id).getBoundingClientRect(); const l = r('list'), d = r('detail'), s = r('search'), h = r('share'), sl = r('share-line'), lb2 = document.querySelector('label.searchall').getBoundingClientRect(), tb = r('tabs'); return {st: s.top, slt: sl.top, lab2: lb2.bottom, lab1: lb2.top, tabt: tb.top, sr: s.right, sb: s.bottom, hl: h.left, ht: h.top, sh: document.documentElement.scrollHeight, ih: innerHeight, lr: l.right, lb: l.bottom, dl: d.left, dt: d.top, lw: l.width}; })()`);
   const wide = await geo();
   check("1280x800: no page scroll, panes side by side", wide.sh <= wide.ih && wide.lr <= wide.dl && wide.lw > 0, wide);
   check("1280x800: search left of share box, same row", wide.sr <= wide.hl && wide.ht < wide.sb, wide);
+  check("1280x800: search field top lines up with the share line, checkbox above it, tabs below", Math.abs(wide.st - wide.slt) <= 2 && wide.lab2 <= wide.st && wide.sb <= wide.tabt, wide);
   const ver = await ev(`(() => { const v = document.getElementById('version').getBoundingClientRect(), t = document.querySelector('h1').getBoundingClientRect(), s = document.getElementById('share').getBoundingClientRect(); return {text: document.getElementById('version').textContent, vt: v.top, vr: v.right, vb: v.bottom, tt: t.top, tb: t.bottom, tr: t.right, sr: s.right, st: s.top}; })()`);
   check("1280x800: version shown at the top right, in the title row",
     /^v\d+\.\d+\.\d+$/.test(ver.text) && ver.vb <= ver.st && ver.vt < ver.tb && ver.vb > ver.tt && ver.vr > ver.tr && Math.abs(ver.vr - ver.sr) <= 1, ver);
   await S("Emulation.setDeviceMetricsOverride", { width: 600, height: 800, deviceScaleFactor: 1, mobile: false });
   const narrow = await geo();
   check("600px: panes stack", narrow.dt >= narrow.lb, narrow);
-  check("600px: share box stacks below search", narrow.ht >= narrow.sb, narrow);
+  check("600px: share box stacks below search, checkbox above search, no overlap with tabs", narrow.ht >= narrow.sb && narrow.lab2 <= narrow.st && narrow.sb <= narrow.tabt, narrow);
   eq("600px: splitter hidden", await ev(`getComputedStyle(document.getElementById('splitter')).display`), "none");
   await S("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
 
@@ -884,6 +890,70 @@ async function main() {
   await setSearch("#e");
   eq("# term never matches a not learned recipe", await names(), ["Copper Bracers", "Bolt of Linen Cloth x2", "Brown Linen Robe", "Brown Linen Shirt"]);
   await setSearch("");
+
+  // Search scope checkbox: off = the query filters the selected tab (its categories and Not learned section)
+  const box = () => ev(`document.getElementById('searchall').checked`);
+  const toggleScope = () => click("#searchall");
+  const searchVal = () => ev(`document.getElementById('search').value`);
+  await loadCat();
+  eq("search scope checkbox: label on by default, nothing stored", [await box(), await ev(`document.querySelector('label.searchall').textContent.trim()`), await ev(`localStorage.getItem('mng.searchAll')`)],
+    [true, "Search across all professions", null]);
+  await clickTab("Blacksmithing");
+  await toggleScope();
+  await setSearch("e");
+  eq("scope off: tab stays selected, no profession groups, only matching rows under their headers with match counts, empty categories hidden",
+    [await selectedTabs(), await groups(), await heads(), await secHead(), await subHeads(), await names(), await profline() .then((t) => t.startsWith("Blacksmithing updated "))],
+    [["Blacksmithing"], [], [["Weapons", "1", "true"], ["Armor", "1", "true"]], [["Not learned", "3", "true"]], [["Weapons", "2", "true"], ["Armor", "1", "true"]],
+      ["Copper Mace", "Copper Bracers", "Copper Sword", "Bronze Axe", "Iron Buckle"], true]);
+  await setSearch("copper");
+  eq("scope off: Not learned shows only its matching inner category", [await heads(), await secHead(), await subHeads(), await names()],
+    [[["Weapons", "1", "true"], ["Armor", "1", "true"]], [["Not learned", "1", "true"]], [["Weapons", "1", "true"]], ["Copper Mace", "Copper Bracers", "Copper Sword"]]);
+  await setSearch("#e");
+  eq("scope off: # term matches known rows only, Not learned section gone", [await heads(), await secHead(), await names()], [[["Armor", "1", "true"]], [], ["Copper Bracers"]]);
+  await setSearch("copper");
+  await click('.cathead[data-cat="1"]');
+  eq("scope off: a fold still applies to the filtered view", [await heads(), await names()], [[["Weapons", "1", "false"], ["Armor", "1", "true"]], ["Copper Bracers", "Copper Sword"]]);
+  await click('.cathead[data-cat="1"]');
+  await key("ArrowDown", "ArrowDown", 40);
+  eq("scope off: arrow keys move through the filtered rows", await selectedRows(), ["Copper Sword"]);
+  const noMsg = () => ev(`[document.getElementById('listmsg').hidden, document.getElementById('status').textContent]`);
+  await setSearch("mace");
+  await click('.cathead[data-cat="1"]');
+  eq("scope off: all matches in a folded category: no 'No matches', header with count shown", [(await noMsg())[0], (await noMsg())[1].includes("No matches"), await heads(), await names()], [true, false, [["Weapons", "1", "false"]], []]);
+  await click('.cathead[data-cat="1"]');
+  await setSearch("axe");
+  await click('.cathead[data-cat="notlearned"]');
+  eq("scope off: all matches in a folded Not learned section: no 'No matches', header with count shown", [(await noMsg())[0], (await noMsg())[1].includes("No matches"), await secHead(), await names()], [true, false, [["Not learned", "1", "false"]], []]);
+  await click('.cathead[data-cat="notlearned"]');
+  await setSearch("zzqq");
+  eq("scope off: no match shows the message", [await names(), await ev(`document.getElementById('listmsg').hidden`), await ev(`document.getElementById('listmsg').textContent`)], [[], false, "No matches"]);
+  await setSearch("silk");
+  await clickTab("Tailoring");
+  eq("scope off: clicking another tab keeps the query and filters that tab", [await searchVal(), await selectedTabs(), await names()], ["silk", ["Tailoring"], ["Silk Bag"]]);
+  await setSearch("e");
+  await toggleScope();
+  eq("switching scope on with a query: All view, no tab selected", [await box(), await selectedTabs(), (await groups()).length > 1, await searchVal()], [true, [], true, "e"]);
+  await toggleScope();
+  eq("switching scope off again: back on the previous tab, filtered", [await box(), await selectedTabs(), (await groups()).length, (await names()).length > 0], [false, ["Tailoring"], 0, true]);
+  await loadCat();
+  eq("scope choice is remembered after a reload", [await box(), await ev(`localStorage.getItem('mng.searchAll')`)], [false, "false"]);
+  await loadCat("/catnoprof.html");
+  await clickTab("E");
+  await setSearch("ench a");
+  eq("scope off, profession without recipes.json entry (flat list): filtered by the query", [await names(), await ev(`document.querySelectorAll('#list .cathead').length`)], [["Ench A"], 0]);
+  await setSearch("");
+  await toggleScope();
+  await setSearch("copper");
+  const allView = (await groups()).length > 0;
+  await clickTab("E");
+  eq("scope on: query shows the All view; a tab click clears the search", [await box(), allView, await searchVal(), await selectedTabs()], [true, true, "", ["E"]]);
+  await ev(`localStorage.setItem('mng.searchAll', "garbage")`);
+  await loadCat();
+  eq("corrupt stored scope means on", await box(), true);
+  await ev(`localStorage.clear()`);
+  await loadCat("/order.html");
+  eq("known by: oldest save first, equal times by name, missing savedAt last (against name order)",
+    await ev(`[...document.querySelectorAll('#detail .known')].map(e => e.children[0].textContent)`), ["Zed", "Amy", "Cy", "Bob"]);
 
   // Gaps: a profession with no recipes.json entry, a spell recipe in cat mode, corrupt stored values
   await loadCat("/catnoprof.html");

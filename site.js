@@ -14,12 +14,14 @@ let data = null;
 let recipesDb = null; // recipes.json (all recipes by profession and category), null when it did not load
 let currentTab = null; // profession ID string
 let query = "";
+let searchAll = true; // search all professions (All view) or only the selected tab
 let visible = []; // [{prof, rec}] in list order
 let selected = -1; // index into visible
 // Stored folds of a profession (mng.collapsed.<profId>): a list of ids. A known
 // category is its plain id ("10", "other"), the "Not learned" section is
 // NOT_LEARNED, a category inside it is UNLEARNED_CAT + id ("u:10").
 const COLLAPSED_PREFIX = "mng.collapsed.";
+const SEARCH_ALL_KEY = "mng.searchAll";
 const NOT_LEARNED = "notlearned";
 const UNLEARNED_CAT = "u:";
 let recipesFailed = false; // recipes.json was asked for and did not load
@@ -459,7 +461,9 @@ function recipesOf(profId) {
   return [...map.entries()]
     .map(([rid, knownBy]) => {
       const info = recipeInfo(rid);
-      knownBy.sort(byName);
+      // Oldest save first; a missing or invalid savedAt goes last; ties by name.
+      const ts = (k) => (Number.isFinite(k.savedAt) ? k.savedAt : Infinity);
+      knownBy.sort((a, b) => (ts(a) === ts(b) ? 0 : ts(a) > ts(b) ? 1 : -1) || byName(a, b));
       return { ...info, knownBy };
     })
     .sort(byName);
@@ -765,8 +769,10 @@ function renderTabs() {
       b.dataset.prof = p.id;
       b.addEventListener("click", () => {
         currentTab = p.id;
-        query = "";
-        $("search").value = "";
+        if (searchAll) {
+          query = "";
+          $("search").value = "";
+        }
         render();
       });
       nav.appendChild(b);
@@ -774,7 +780,7 @@ function renderTabs() {
   }
   // Update in place so a focused tab keeps focus.
   for (const b of nav.children) {
-    b.setAttribute("aria-pressed", !query.trim() && b.dataset.prof === currentTab ? "true" : "false");
+    b.setAttribute("aria-pressed", !(query.trim() && searchAll) && b.dataset.prof === currentTab ? "true" : "false");
   }
 }
 
@@ -810,7 +816,8 @@ function renderList(keep) {
   }, { root: list });
   box.textContent = "";
   visible = [];
-  if (query.trim()) {
+  let matched = 0; // rows that match before folds hide any
+  if (query.trim() && searchAll) {
     const pq = parseQuery(query);
     for (const p of professionList()) {
       const recs = allRecipes(p.id).filter((r) => matches(r, pq));
@@ -821,15 +828,24 @@ function renderList(keep) {
       h.id = "grp-" + p.id;
       group.setAttribute("aria-labelledby", h.id);
       group.appendChild(h);
+      matched += recs.length;
       addRows(group, recs, p.id);
       box.appendChild(group);
     }
     $("proftext").textContent = "Search results";
   } else if (currentTab !== null) {
-    const sections = recipeSections(currentTab);
+    // With a query (search scope: this tab) only the matching rows show.
+    const pq = query.trim() ? parseQuery(query) : null;
+    const only = (recs) => (pq ? recs.filter((r) => matches(r, pq)) : recs);
+    const found = (list) => list.map((s) => ({ ...s, recs: only(s.recs) })).filter((s) => s.recs.length);
+    let sections = recipeSections(currentTab);
+    if (sections) sections = { known: found(sections.known), notLearned: found(sections.notLearned) };
     if (!sections) {
-      addRows(box, recipesOf(currentTab), currentTab);
+      const recs = only(recipesOf(currentTab));
+      matched = recs.length;
+      addRows(box, recs, currentTab);
     } else {
+      for (const s of [...sections.known, ...sections.notLearned]) matched += s.recs.length;
       const collapsed = loadCollapsed(currentTab);
       // A foldable group: header button (id = stored id) and, when open, `fill`
       // puts the content in a div of class `rowsClass`.
@@ -870,9 +886,9 @@ function renderList(keep) {
   }
   const msg = $("listmsg");
   msg.textContent = "No matches";
-  msg.hidden = visible.length > 0 || !query.trim();
+  msg.hidden = matched > 0 || !query.trim();
   box.hidden = !box.children.length;
-  $("status").textContent = (visible.length ? visible.length + " recipes" : query.trim() ? "No matches" : "0 recipes") + (recipesFailed ? " (recipe list not loaded)" : "");
+  $("status").textContent = (matched ? visible.length + " recipes" : query.trim() ? "No matches" : "0 recipes") + (recipesFailed ? " (recipe list not loaded)" : "");
   list.scrollTop = before ? before.top : 0;
   const at = before && before.sel ? visible.findIndex((v) => v.prof === before.sel.prof && v.rec.id === before.sel.rec.id) : -1;
   select(at >= 0 ? at : visible.length ? 0 : -1);
@@ -1082,6 +1098,13 @@ async function init() {
   setupSplitter();
   $("listmsg").textContent = "Loading...";
   $("listmsg").hidden = false;
+  try { searchAll = localStorage.getItem(SEARCH_ALL_KEY) !== "false"; } catch (e) { /* storage blocked: on */ }
+  $("searchall").checked = searchAll;
+  $("searchall").addEventListener("change", (e) => {
+    searchAll = e.target.checked;
+    try { localStorage.setItem(SEARCH_ALL_KEY, String(searchAll)); } catch (err) { /* storage blocked: not kept */ }
+    render();
+  });
   $("search").addEventListener("input", (e) => {
     query = e.target.value;
     render();
