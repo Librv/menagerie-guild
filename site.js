@@ -477,7 +477,8 @@ function unknownRecipe(id) {
   if (!d) return null;
   const r = { outputQty: d.outputQty, reagents: d.reagents || [] };
   if (d.output !== undefined) r.output = d.output;
-  return { id, name: d.name, r, knownBy: [], unknown: true };
+  const desc = typeof d.desc === "string" ? d.desc : "";
+  return { id, name: d.name, r, knownBy: [], unknown: true, desc };
 }
 
 const catName = (n) => (n === "SEASON OF DISCOVERY" ? "Season of Discovery" : n);
@@ -549,10 +550,10 @@ function matches(rec, pq) {
   if (rec.unknown && !searchUnlearned) return false;
   if (pq.name && !rec.name.toLowerCase().includes(pq.name)) return false;
   if (!pq.terms.length) return true;
-  if (rec.unknown) return false; // no addon tip
-  // # terms match the addon tip text only: the same result whether or not
+  // # terms match the addon tip of a known recipe, or the spell description
+  // (recipes.json) of a not learned one: the same result whether or not
   // Wowhead data has been fetched yet.
-  const tip = tipOf(rec.r).toLowerCase();
+  const tip = (rec.unknown ? rec.desc : tipOf(rec.r)).toLowerCase();
   return pq.terms.every((t) => tip.includes(t));
 }
 

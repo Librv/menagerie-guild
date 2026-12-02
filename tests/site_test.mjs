@@ -888,7 +888,11 @@ async function main() {
     [["Blacksmithing", "Enchanting", "Poisons", "Tailoring", "Zz" + XSS],
       [["Copper Bracers", false], ["Copper Mace", false], ["Bronze Axe", true], ["Copper Sword", true], ["Iron Buckle", true]], 0]);
   await setSearch("#e");
-  eq("# term never matches a not learned recipe", await names(), ["Copper Bracers", "Bolt of Linen Cloth x2", "Brown Linen Robe", "Brown Linen Shirt"]);
+  eq("# term: not learned recipes without a matching description stay out", await names(), ["Copper Bracers", "Bolt of Linen Cloth x2", "Brown Linen Robe", "Brown Linen Shirt"]);
+  await setSearch("#agi");
+  eq("# term matches the recipes.json description of a not learned recipe", [await names(), await ev(`document.querySelectorAll('#list .recipe.unknown').length`)], [["Bronze Axe"], 1]);
+  await setSearch("copper #agi");
+  eq("name part and description term must both match", await names(), []);
   await setSearch("");
 
   // Search scope checkbox: off = the query filters the selected tab (its categories and Not learned section)
@@ -951,6 +955,10 @@ async function main() {
   await loadCat();
   eq("corrupt stored scope means on", await box(), true);
 
+  eq("each search checkbox is vertically centered on its text (within 1px)",
+    await ev(`[...document.querySelectorAll('label.searchopt')].map((l) => { const b = l.querySelector('input').getBoundingClientRect(); const r = document.createRange(); r.selectNodeContents(l.lastChild); const t = r.getBoundingClientRect(); return Math.abs((b.top + b.bottom) / 2 - (t.top + t.bottom) / 2) <= 1; })`),
+    [true, true]);
+
   // Not learned checkbox: off = a query skips the not learned recipes
   const ubox = () => ev(`document.getElementById('searchunlearned').checked`);
   const unknownRows = () => ev(`document.querySelectorAll('#list .recipe.unknown').length`);
@@ -960,6 +968,8 @@ async function main() {
   eq("not learned on: All view finds not learned recipes", (await names()).includes("Copper Sword"), true);
   await click("#searchunlearned");
   eq("not learned off: All view shows known matches only", [await ubox(), await unknownRows(), (await names()).includes("Copper Mace")], [false, 0, true]);
+  await setSearch("#agi");
+  eq("not learned off: a description term finds nothing", await names(), []);
   await setSearch("");
   await clickTab("Blacksmithing");
   await toggleScope();

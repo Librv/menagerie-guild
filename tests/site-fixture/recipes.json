@@ -21,7 +21,7 @@
     "2963": {"name": "Bolt of Linen Cloth", "categories": [10], "output": 2996, "outputQty": 2, "reagents": [[2589, 2]]},
     "3319": {"name": "Copper Mace", "categories": [1], "output": 7000, "outputQty": 1, "reagents": []},
     "2664": {"name": "Iron Buckle", "categories": [3], "output": 2851, "outputQty": 1, "reagents": []},
-    "3321": {"name": "Bronze Axe", "categories": [1], "output": 9501, "outputQty": 1, "reagents": []},
+    "3321": {"name": "Bronze Axe", "categories": [1], "output": 9501, "outputQty": 1, "reagents": [], "desc": "Grants +5 Agility."},
     "3320": {"name": "Copper Sword", "categories": [1], "output": 9501, "outputQty": 1, "reagents": [[2840, 4], [9500, 1]]},
     "4000": {"name": "Deadly Poison", "categories": [40], "output": 2892, "outputQty": 1, "reagents": []},
     "7623": {"name": "Brown Linen Robe", "categories": [10], "output": 6238, "outputQty": 1, "reagents": [[2996, 3], [2320, 1]]},
