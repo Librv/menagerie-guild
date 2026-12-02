@@ -44,11 +44,12 @@ const WBLOCK = new Set(["TABLE", "TBODY", "THEAD", "TFOOT", "TR", "TD", "TH", "D
 const wtipCache = new Map(); // ref (item id or spell ref) -> {lines}, or null when it has no usable tooltip
 
 // Active whitelisted classes of an element on top of the inherited ones. A
-// quality color class replaces the inherited one.
+// quality color class replaces the inherited one. "indent" is a line class
+// (blockCls in parseWowhead): on each span too, it pads every piece of text.
 function wClasses(e, inherited) {
   let out = inherited;
   for (const c of e.classList || []) {
-    if (!WCLASS.test(c) || out.includes(c)) continue;
+    if (!WCLASS.test(c) || c === "indent" || out.includes(c)) continue;
     out = WCOLOR.test(c) ? out.filter((x) => !WCOLOR.test(x)).concat(c) : out.concat(c);
   }
   return out;

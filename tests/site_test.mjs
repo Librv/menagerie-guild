@@ -24,7 +24,7 @@ const WH_ITEMS = {
   2320: { icon: "../x", quality: 1, tooltip: '<b class="q1">Coarse Thread</b>' },
 };
 const WH_SPELLS = {
-  13937: { icon: "spell_holy_greaterheal", quality: -1, tooltip: '<table><tr><td><b class="whtt-name">Enchant 2H Weapon - Greater Impact</b><br />5 sec cast</td></tr></table><table><tr><td><div class="q">Permanently enchant a two-handed melee weapon to do +7 damage.</div></td></tr></table>' },
+  13937: { icon: "spell_holy_greaterheal", quality: -1, tooltip: '<table><tr><td><b class="whtt-name">Enchant 2H Weapon - Greater Impact</b><br />5 sec cast</td></tr></table><table><tr><td>Reagents:<br /><div class="indent q1"><a href="/forever/item=11178">Large Radiant Shard</a>&nbsp;(2), <a href="/forever/item=11176">Dream Dust</a></div><div class="q">Permanently enchant a two-handed melee weapon to do +7 damage.</div></td></tr></table>' },
 };
 function whAnswer(id) {
   if (id === 2589) return { code: 500, body: "boom" };
@@ -405,7 +405,10 @@ async function main() {
       await ev(`[document.querySelector('#detail .tipbox .tiptitle').textContent, [...document.querySelectorAll('#detail .tipbox .tipbody > div')].map((d) => d.textContent)]`),
       spellLog.includes(13937), netherLog.includes(13937)],
     [[ICON("small", "spell_holy_greaterheal"), "small"], [ICON("large", "spell_holy_greaterheal"), "large"],
-      ["Enchant 2H Weapon - Greater Impact", ["5 sec cast", "Permanently enchant a two-handed melee weapon to do +7 damage."]], true, false]);
+      ["Enchant 2H Weapon - Greater Impact", ["5 sec cast", "Reagents:", "Large Radiant Shard (2), Dream Dust", "Permanently enchant a two-handed melee weapon to do +7 damage."]], true, false]);
+  // The indent of a block applies to its line only, not again to each text span in it
+  eq("indent block: the line is indented, its spans are not",
+    await ev(`[...document.querySelectorAll('#detail .tipbox .w-indent')].map((e) => e.tagName)`), ["DIV"]);
   await clickTab("Tailoring");
   await selectRow("Brown Linen Robe");
   await idle();
