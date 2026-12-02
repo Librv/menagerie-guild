@@ -6,7 +6,7 @@
   --dim: #808080;
   --detail: #bfbfbf;
   --gold: #ffd100;
-  --cat: #c4a6ff; /* category and Not learned headers; lighter than the epic quality purple */
+  --cat: #c4a6ff; /* Not learned headers; lighter than the epic quality purple */
   --stripe: rgba(255, 255, 255, 0.035);
   --hover: rgba(255, 255, 255, 0.08);
   --selected: rgba(255, 255, 255, 0.12);
@@ -67,7 +67,7 @@ h2.group { margin: 0; padding: 4px 8px; color: var(--gold); font-size: 15px; fon
   border-bottom: 1px solid var(--divider);
   background: transparent;
   padding: 4px 8px;
-  color: var(--cat);
+  color: var(--gold);
   font-weight: 600;
 }
 .cathead:focus-visible { outline: 1px solid var(--gold); outline-offset: -1px; }
@@ -76,6 +76,8 @@ h2.group { margin: 0; padding: 4px 8px; color: var(--gold); font-size: 15px; fon
 .cathead[aria-expanded="false"] .arrow { transform: rotate(-90deg); }
 .cathead.sechead { margin-top: 10px; padding: 6px 8px; font-size: 16px; font-weight: 700; background: var(--stripe); border-top: 1px solid var(--divider); border-bottom: 1px solid var(--divider); }
 .cathead.sub { padding-left: 20px; }
+/* The Not learned part (its title and its categories) is purple, the learned categories are gold. */
+.cathead.sechead, .cathead.sub { color: var(--cat); }
 .catrows.sub .recipe { padding-left: 18px; }
 /* The counts of all headers (known, Not learned and its inner ones) stand left-aligned in one
    column near the right edge of the list (room for 3 digits). The right padding keeps the name
