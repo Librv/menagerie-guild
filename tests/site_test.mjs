@@ -52,6 +52,12 @@ for (const f of ["site.js", "site.css"]) fs.copyFileSync(path.join(ROOT, f), pat
 const dataUrlMeta = /(<meta name="data-url" content=")[^"]*(")/;
 const indexHtml = fs.readFileSync(path.join(ROOT, "index.html"), "utf8");
 if (!dataUrlMeta.test(indexHtml)) throw new Error("index.html has no data-url meta tag");
+// The ?v= query on site.js and site.css makes browsers drop their cached copy
+// on each release: it must match the version text.
+const pageVersion = (indexHtml.match(/<span id="version"[^>]*>v([^<]+)</) || [])[1];
+for (const f of ["site.js", "site.css"]) {
+  if (!pageVersion || !indexHtml.includes(`${f}?v=${pageVersion}"`)) throw new Error(`index.html: ${f} needs ?v=${pageVersion} (the #version text)`);
+}
 fs.writeFileSync(path.join(siteDir, "index.html"), indexHtml.replace(dataUrlMeta, "$1data.json$2"));
 fs.copyFileSync(path.join(ROOT, "tests/site-fixture/data.json"), path.join(siteDir, "data.json"));
 fs.copyFileSync(path.join(ROOT, "tests/site-fixture/long.json"), path.join(siteDir, "long.json"));
