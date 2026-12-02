@@ -3,6 +3,7 @@
   "version": 1,
   "professions": {
     "40": {"name": "Poisons", "categories": [{"id": 40, "name": "Poisons", "recipes": [4000]}]},
+    "3012": {"name": "No Recipes", "categories": [{"id": 3012, "name": "None", "recipes": []}]},
     "164": {"name": "Blacksmithing", "categories": [
       {"id": 1, "name": "Weapons", "recipes": [3319, 3320, 3321]},
       {"id": 2, "name": "SEASON OF DISCOVERY", "recipes": [8000]},

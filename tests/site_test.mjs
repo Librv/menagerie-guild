@@ -775,7 +775,13 @@ async function main() {
       await ev(`(() => { const l = document.getElementById('listbox').lastElementChild; return [l.firstElementChild.classList.contains('sechead'), l.querySelectorAll('.secrows .cathead.sub').length, l.querySelectorAll('.secrows .catrows.sub .recipe').length]; })()`)],
     [[["Not learned", "3", "true"]], [["Weapons", "2", "true"], ["Armor", "1", "true"]],
       ["Copper Mace", "Dual Thing", "Copper Bracers", "Copper Sword", "Bronze Axe", "Iron Buckle"], [true, 2, 3]]);
-  eq("categories: tabs are the guild professions only (no Poisons)", await ev(`[...document.querySelectorAll('.tab')].map(e => e.textContent)`), ["Blacksmithing", "Enchanting", "Tailoring", "Zy Empty", "Zz" + XSS]);
+  eq("categories: tabs are the guild professions plus each recipes.json profession that has recipes (Poisons; not No Recipes), sorted by name",
+    await ev(`[...document.querySelectorAll('.tab')].map(e => e.textContent)`), ["Blacksmithing", "Enchanting", "Poisons", "Tailoring", "Zy Empty", "Zz" + XSS]);
+  await clickTab("Poisons");
+  eq("profession no member has: no known headers, all its recipes in Not learned, profession line without a date",
+    [await heads(), await secHead(), await subHeads(), await names(), await ev(`document.getElementById('proftext').textContent`)],
+    [[], [["Not learned", "1", "true"]], [["Poisons", "1", "true"]], ["Deadly Poison"], "Poisons"]);
+  await clickTab("Blacksmithing");
   await selectRow("Copper Sword");
   await waitFor(`document.getElementById('detail').innerText.includes('1x L')`, "reagent names from Wowhead");
   const sword = await detailText();
@@ -791,9 +797,11 @@ async function main() {
     st.remove();
     return c;
   })()`);
-  eq("not learned recipe: greyed row (also under the Wowhead quality colours), Known by: nobody, reagents named by Wowhead when data.json has no name",
-    [await ev(`getComputedStyle(document.querySelector('#list .recipe.unknown .rname')).color`), greyUnderWowhead, sword.includes("Known by: nobody"), sword.includes("4x Copper Ingot"), (await knownRows()).length],
-    ["rgb(128, 128, 128)", "rgb(128, 128, 128)", true, true, 0]);
+  eq("not learned recipe: greyed row (also under the Wowhead quality colours), \"Nobody\" in the Known by list (not in the heading), reagents named by Wowhead when data.json has no name",
+    [await ev(`getComputedStyle(document.querySelector('#list .recipe.unknown .rname')).color`), greyUnderWowhead,
+      await ev(`[...document.querySelectorAll('#detail h3.section')].map(e => e.textContent).filter(t => t.startsWith('Known by'))`),
+      await ev(`[...document.querySelectorAll('#detail .known')].map(e => e.textContent)`), sword.includes("4x Copper Ingot")],
+    ["rgb(128, 128, 128)", "rgb(128, 128, 128)", ["Known by:"], ["Nobody"], true]);
   await clickTab("Tailoring");
   eq("Other is the last known category and holds guild recipes recipes.json lacks; Not learned comes after it", [await heads(), await secHead(), await subHeads(), await names()],
     [[["Cloth", "3", "true"], ["Other", "3", "true"]], [["Not learned", "1", "true"]], [["Bags", "1", "true"]],
@@ -847,7 +855,7 @@ async function main() {
   eq("search: known matches first then not learned ones (grey) in the Blacksmithing group, no headers",
     [await groups(), await ev(`[...document.querySelectorAll('#list .rgroup')].find(g => g.querySelector('h2').textContent === 'Blacksmithing') && [...[...document.querySelectorAll('#list .rgroup')].find(g => g.querySelector('h2').textContent === 'Blacksmithing').querySelectorAll('.recipe')].map(e => [e.textContent, e.classList.contains('unknown')])`),
       await ev(`document.querySelectorAll('#list .cathead').length`)],
-    [["Blacksmithing", "Enchanting", "Tailoring", "Zz" + XSS],
+    [["Blacksmithing", "Enchanting", "Poisons", "Tailoring", "Zz" + XSS],
       [["Copper Bracers", false], ["Copper Mace", false], ["Bronze Axe", true], ["Copper Sword", true], ["Iron Buckle", true]], 0]);
   await setSearch("#e");
   eq("# term never matches a not learned recipe", await names(), ["Copper Bracers", "Bolt of Linen Cloth x2", "Brown Linen Robe", "Brown Linen Shirt"]);
@@ -855,6 +863,7 @@ async function main() {
 
   // Gaps: a profession with no recipes.json entry, a spell recipe in cat mode, corrupt stored values
   await loadCat("/catnoprof.html");
+  await clickTab("E");
   eq("profession missing in recipes.json: flat list, no headers, no unknown rows",
     [await names(), await ev(`document.querySelectorAll('#list .cathead, #list .recipe.unknown').length`)], [["Ench A", "Ench B", "Hostile"], 0]);
   await loadCat();

@@ -693,11 +693,13 @@ function renderDetail() {
     }
     if (rec.r.incomplete) box.appendChild(el("div", "note", "Some reagents are unknown"));
   }
+  box.appendChild(el("h3", "section", "Known by:"));
   if (rec.unknown) {
-    box.appendChild(el("h3", "section", "Known by: nobody"));
+    const line = el("div", "known");
+    line.appendChild(el("span", "kname", "Nobody"));
+    box.appendChild(line);
     return;
   }
-  box.appendChild(el("h3", "section", "Known by:"));
   for (const k of rec.knownBy) {
     const line = el("div", "known");
     line.appendChild(el("span", "kname", k.name));
@@ -1015,7 +1017,7 @@ function checkRecipes(d) {
   const bad = (what) => { throw new Error("bad recipes: " + what); };
   if (!isObj(d) || d.version !== 1 || !isObj(d.professions) || !isObj(d.recipes)) bad("shape");
   for (const [id, p] of Object.entries(d.professions)) {
-    if (!isObj(p) || !Array.isArray(p.categories)) bad("profession " + id);
+    if (!isObj(p) || typeof p.name !== "string" || !Array.isArray(p.categories)) bad("profession " + id);
     for (const c of p.categories) {
       if (!isObj(c) || c.id === undefined || typeof c.name !== "string" || !Array.isArray(c.recipes)) bad("category in " + id);
       for (const rid of c.recipes) {
@@ -1088,6 +1090,13 @@ async function init() {
   // result list shows first and then changes.
   await recipesLoad;
   data = loaded;
+  // Every profession of recipes.json gets a tab, also when no member has it
+  // (then all its recipes are in "Not learned").
+  if (recipesDb) {
+    for (const [id, p] of Object.entries(recipesDb.professions)) {
+      if (!Object.hasOwn(data.professions, id) && p.categories.some((c) => c.recipes.length)) data.professions[id] = p.name;
+    }
+  }
   const profs = professionList();
   currentTab = profs.length ? profs[0].id : null;
   render();
