@@ -95,7 +95,7 @@ async function cleanup() {
 
 function startBrowser() {
   return new Promise((resolve, reject) => {
-    // TZ=UTC so the DD/MM expectations below do not depend on the machine.
+    // TZ=UTC so the DD/MM HH:MM expectations below do not depend on the machine.
     browser = spawn(BROWSER, [
       "--headless=new", "--remote-debugging-port=0", "--user-data-dir=" + path.join(tmp, "profile"),
       "--no-first-run", "--no-sandbox", "--disable-gpu", "about:blank",
@@ -280,9 +280,9 @@ async function main() {
       ["Crafting Reagent", "tl tl-blue"], ["", "tl"], ["You haven't collected this appearance", "tl tl-transmog"]]]);
   const shirt = await detailText();
   check("reagent shown as '2x Name'", shirt.includes("2x Bolt of Linen Cloth"), shirt);
-  eq("known by lists members sorted with DD/MM",
+  eq("known by lists members sorted with DD/MM HH:MM",
     await ev(`[...document.querySelectorAll('#detail .known')].map(e => [e.children[0].textContent, e.children[1].textContent])`),
-    [["Ana", "14/10"], ["Ana Example", "22/11"]]);
+    [["Ana", "14/10 17:46"], ["Ana Example", "22/11 21:32"]]);
   check("no incomplete note on complete recipe", !shirt.includes("unknown"), shirt);
   await selectRow("Brown Linen Robe");
   const robe = await detailText();
@@ -306,7 +306,7 @@ async function main() {
   check("missing item shown as 'Item <id>'", bracers.includes("6x Item 2840"), bracers);
   eq("member in both professions uses per-profession date",
     await ev(`[...document.querySelectorAll('#detail .known')].map(e => e.children[1].textContent)`),
-    ["05/01", "29/12"]);
+    ["05/01 12:00", "29/12 09:20"]);
 
   const WHITE = "rgb(255, 255, 255)";
   const GREEN = "rgb(30, 255, 0)";
@@ -409,12 +409,12 @@ async function main() {
   await clickTab("Blacksmithing");
 
   // Profession updated line
-  eq("profession updated line, Blacksmithing (newest is Ana Example's 05/01/2026)", await profline(), "Blacksmithing updated 05/01/2026");
+  eq("profession updated line, Blacksmithing (newest is Ana Example's 05/01/2026)", await profline(), "Blacksmithing updated 05/01/2026 12:00");
   await clickTab("Tailoring");
-  eq("profession updated line changes on tab switch", await profline(), "Tailoring updated 22/11/2026");
+  eq("profession updated line changes on tab switch", await profline(), "Tailoring updated 22/11/2026 21:32");
   eq("malformed members (null, no recipes, bad savedAt): no error, ? date, updated lines unchanged",
     [consoleErrors, (await selectRow("Plain Thing"), await knownRows()), await profline()],
-    [[], [["Ana", "14/10"], ["BadDate", "?"]], "Tailoring updated 22/11/2026"]);
+    [[], [["Ana", "14/10 17:46"], ["BadDate", "?"]], "Tailoring updated 22/11/2026 21:32"]);
   await clickTab("Zy Empty");
   eq("empty profession: 0 recipes status, no updated date", [await ev(`document.getElementById('status').textContent`), await profline()], ["0 recipes", "Zy Empty"]);
 
@@ -541,7 +541,7 @@ async function main() {
   await setSearch("dual");
   eq("same recipe in two professions appears in both groups", [await groups(), await names()], [["Blacksmithing", "Tailoring"], ["Dual Thing", "Dual Thing"]]);
   await click("#list .recipe", 1);
-  eq("second occurrence shows the members and date of its own profession", await knownRows(), [["Ana", "14/10"], ["Ana Example", "22/11"]]);
+  eq("second occurrence shows the members and date of its own profession", await knownRows(), [["Ana", "14/10 17:46"], ["Ana Example", "22/11 21:32"]]);
   await setSearch("copper");
   await setSearch("");
   eq("clearing search returns to previous tab", [await selectedTabs(), await names()],

@@ -458,16 +458,18 @@ function matches(rec, pq) {
   return pq.terms.every((t) => tip.includes(t));
 }
 
+const hhmm = (d) => pad(d.getHours()) + ":" + pad(d.getMinutes());
+
 const dd = (ts) => {
   if (!Number.isFinite(ts)) return "?";
   const d = new Date(ts * 1000);
-  return pad(d.getDate()) + "/" + pad(d.getMonth() + 1);
+  return pad(d.getDate()) + "/" + pad(d.getMonth() + 1) + " " + hhmm(d);
 };
 
 const ddmmyyyy = (ts) => {
   if (!Number.isFinite(ts)) return "?";
   const d = new Date(ts * 1000);
-  return pad(d.getDate()) + "/" + pad(d.getMonth() + 1) + "/" + d.getFullYear();
+  return pad(d.getDate()) + "/" + pad(d.getMonth() + 1) + "/" + d.getFullYear() + " " + hhmm(d);
 };
 
 // Newest savedAt of any member for one profession.
