@@ -33,8 +33,9 @@ input, button {
 .toprow { display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: auto auto; gap: 8px 12px; align-items: end; margin-top: 2px; }
 #search { width: 100%; min-width: 0; }
 .searchcol { display: contents; }
-/* The left padding (border 1px + padding 10px of the input) puts the box at the text start of #search. */
-.searchall { grid-column: 1; grid-row: 1; padding-left: 11px; cursor: pointer; color: var(--light); }
+/* The left padding (the 1px border of the input) puts the box at the inner left edge of #search.
+   align-self: start keeps the label on the first line of the share instructions when they wrap. */
+.searchall { grid-column: 1; grid-row: 1; align-self: start; padding-left: 1px; cursor: pointer; color: var(--light); }
 .searchall input { accent-color: var(--gold); vertical-align: middle; width: 1em; height: 1em; margin: 0 6px 0 0; padding: 0; }
 #search { grid-column: 1; grid-row: 2; }
 button { cursor: pointer; }
