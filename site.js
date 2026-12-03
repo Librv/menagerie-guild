@@ -481,15 +481,25 @@ function recipesOf(profId) {
     if (!isObj(p)) continue;
     for (const rid of Array.isArray(p.recipes) ? p.recipes : []) {
       if (!map.has(rid)) map.set(rid, []);
-      map.get(rid).push({ name: member, savedAt: p.savedAt });
+      map.get(rid).push({ name: member, savedAt: p.savedAt, manual: false });
+    }
+    // Hand-added recipes: {"<spellID>": <epoch seconds>}, 0 = time unknown.
+    // Keys that are not numeric are skipped; a bad time shows as "?".
+    if (isObj(p.added)) {
+      for (const [key, t] of Object.entries(p.added)) {
+        if (!/^\d+$/.test(key)) continue;
+        const rid = Number(key);
+        if (!map.has(rid)) map.set(rid, []);
+        map.get(rid).push({ name: member, savedAt: Number.isFinite(t) && t > 0 ? t : NaN, manual: true });
+      }
     }
   }
   return [...map.entries()]
     .map(([rid, knownBy]) => {
       const info = recipeInfo(rid);
-      // Oldest save first; a missing or invalid savedAt goes last; ties by name.
+      // Oldest first; a missing or invalid date goes last; ties by name, then the scan line before the hand-added one.
       const ts = (k) => (Number.isFinite(k.savedAt) ? k.savedAt : Infinity);
-      knownBy.sort((a, b) => (ts(a) === ts(b) ? 0 : ts(a) > ts(b) ? 1 : -1) || byName(a, b));
+      knownBy.sort((a, b) => (ts(a) === ts(b) ? 0 : ts(a) > ts(b) ? 1 : -1) || byName(a, b) || a.manual - b.manual);
       return { ...info, knownBy };
     })
     .sort(byName);
@@ -974,7 +984,7 @@ function renderDetail() {
   }
   for (const k of rec.knownBy) {
     const line = el("div", "known");
-    line.appendChild(el("span", "kname", k.name));
+    line.appendChild(el("span", "kname", k.manual ? k.name + "*" : k.name));
     line.appendChild(el("span", "kdate", dd(k.savedAt)));
     box.appendChild(line);
   }
@@ -1293,7 +1303,7 @@ function setupSplitter() {
 
 // Shape check of data.json. Throws on a shape the page cannot show. Missing
 // sections are filled with empty ones. Odd values inside a member (a null
-// entry, a bad savedAt, recipes that are not a list) are tolerated by the
+// entry, a bad savedAt, recipes that are not a list, a bad added map) are tolerated by the
 // readers.
 function checkData(d) {
   const bad = (what) => { throw new Error("bad data: " + what); };

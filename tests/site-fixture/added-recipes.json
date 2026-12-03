@@ -1,0 +1,19 @@
+{
+  "build": "test",
+  "version": 1,
+  "professions": {
+    "197": {"name": "Tailoring", "categories": [{"id": 10, "name": "Cloth", "recipes": [2385, 7623, 50, 60, 61, 10]}]},
+    "171": {"name": "Alchemy", "categories": [{"id": 30, "name": "Elixirs", "recipes": [3000, 1250800, 4001]}]}
+  },
+  "recipes": {
+    "2385": {"name": "Brown Linen Shirt", "categories": [10]},
+    "7623": {"name": "Brown Linen Robe", "categories": [10]},
+    "50": {"name": "Fifty Cloak", "categories": [10]},
+    "60": {"name": "Sixty Cloak", "categories": [10]},
+    "61": {"name": "Sixty One Cloak", "categories": [10]},
+    "10": {"name": "Ten Cloak", "categories": [10]},
+    "3000": {"name": "Hand Elixir", "categories": [30]},
+    "1250800": {"name": "Late Elixir", "categories": [30]},
+    "4001": {"name": "Nobody Elixir", "categories": [30]}
+  }
+}

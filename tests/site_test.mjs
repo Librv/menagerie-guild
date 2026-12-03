@@ -80,6 +80,10 @@ for (const [page, file] of [["cat", "recipes.json"], ["catfail", "missing.json"]
 }
 fs.copyFileSync(path.join(ROOT, "tests/site-fixture/data.json"), path.join(siteDir, "data.json"));
 fs.copyFileSync(path.join(ROOT, "tests/site-fixture/long.json"), path.join(siteDir, "long.json"));
+// Hand-added recipes (the "added" map of data.json), see the "hand-added" checks.
+fs.copyFileSync(path.join(ROOT, "tests/site-fixture/added.json"), path.join(siteDir, "added.json"));
+fs.copyFileSync(path.join(ROOT, "tests/site-fixture/added-recipes.json"), path.join(siteDir, "added-recipes.json"));
+fs.writeFileSync(path.join(siteDir, "added.html"), indexHtml.replace(dataUrlMeta, "$1added.json$2").replace(recipesUrlMeta, "$1added-recipes.json$2"));
 fs.writeFileSync(path.join(siteDir, "long.html"), plainHtml.replace(dataUrlMeta, "$1long.json$2"));
 
 fs.writeFileSync(path.join(siteDir, "bad.json"), JSON.stringify({ professions: { 1: "A" }, members: { m: { 1: { savedAt: 1, recipes: [5] } } }, recipes: { 5: { name: "R", reagents: [7, 8] } }, items: {} }));
@@ -1290,6 +1294,27 @@ async function main() {
   await loadCat("/order.html");
   eq("known by: oldest save first, equal times by name, missing savedAt last (against name order)",
     await ev(`[...document.querySelectorAll('#detail .known')].map(e => e.children[0].textContent)`), ["Zed", "Amy", "Cy", "Bob"]);
+
+  // Hand-added recipes: "Name*" lines, scan lines unchanged, bad added maps tolerated.
+  await loadCat("/added.html");
+  const addedKnown = () => ev(`[...document.querySelectorAll('#list .recipe:not(.unknown)')].map(e => e.textContent)`);
+  await clickTab("Tailoring");
+  eq("hand-added: recipes of a bad added map (string, bad values) and of the old format are listed, the page renders",
+    await addedKnown(), ["Brown Linen Shirt", "Brown Linen Robe", "Fifty Cloak", "Sixty Cloak", "Sixty One Cloak", "Ten Cloak", "Recipe 9999"]);
+  await selectRow("Brown Linen Shirt");
+  eq("hand-added: scan and hand-added lines of one member, oldest first, star only on the hand-added line, old format has no star",
+    await knownRows(), [["Old Timer", "21/09 14:13"], ["Ana Example", "22/11 21:32"], ["Ana Example*", "03/12 21:07"]]);
+  await selectRow("Fifty Cloak");
+  eq("hand-added: time 0 shows ? and goes last", await knownRows(), [["Old Timer", "21/09 14:13"], ["Ana Example*", "?"]]);
+  await selectRow("Sixty Cloak");
+  eq("hand-added: a bad time value shows ?, a bad key is skipped", await knownRows(), [["Ana Example*", "03/12 21:07"], ["Bad Value*", "?"]]);
+  await selectRow("Brown Linen Robe");
+  eq("hand-added: a member with a non-object added map keeps its scan line", await knownRows(), [["Bad Text", "18/11 11:06"], ["Ana Example", "22/11 21:32"]]);
+  await clickTab("Alchemy");
+  eq("hand-added: a manual-only member (no savedAt) makes the recipe known; the others stay in Not learned",
+    [await addedKnown(), await ev(`[...document.querySelectorAll('#list .recipe.unknown')].map(e => e.textContent)`)], [["Hand Elixir", "Late Elixir", "Ten Cloak"], ["Nobody Elixir"]]);
+  await selectRow("Hand Elixir");
+  eq("hand-added: manual-only member shows with a star and its date", await knownRows(), [["Bo Sample*", "03/12 21:08"]]);
 
   await loadCat("/dbonly.html");
   const dbKnown = () => ev(`[...document.querySelectorAll('#list .recipe:not(.unknown)')].map(e => e.textContent)`);

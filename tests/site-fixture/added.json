@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "professions": {"197": "Tailoring", "171": "Alchemy"},
+  "members": {
+    "Ana Example": {"197": {"added": {"50": 0, "60": 1796332070, "2385": 1796332068}, "recipes": [10, 2385, 7623, 9999], "savedAt": 1795383147}},
+    "Bo Sample": {"171": {"added": {"10": 0, "3000": 1796332100}, "recipes": []}},
+    "Ng Ombe": {"171": {"added": {"1250800": 1796332146}, "recipes": []}},
+    "Old Timer": {"197": {"savedAt": 1790000000, "recipes": [2385, 50]}},
+    "Bad Text": {"197": {"savedAt": 1795000000, "recipes": [7623], "added": "x"}},
+    "Bad Value": {"197": {"savedAt": 1795000000, "recipes": [], "added": {"60": "x", "61": null, "abc": 5, "-3": 1796000000}}}
+  },
+  "recipes": {},
+  "items": {}
+}
