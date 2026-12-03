@@ -382,10 +382,29 @@ const byName = (a, b) => a.name.localeCompare(b.name);
 const isObj = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 const pad = (n) => String(n).padStart(2, "0");
 
+// recipes.json entry of a recipe, or null.
+function dbRecipe(id) {
+  return recipesDb && Object.hasOwn(recipesDb.recipes, id) ? recipesDb.recipes[id] : null;
+}
+
+// The recipe fields of data.json (r), from a recipes.json entry.
+function recipeFromDb(d) {
+  const r = { outputQty: d.outputQty, reagents: d.reagents || [] };
+  if (d.output !== undefined) r.output = d.output;
+  return r;
+}
+
+const descOf = (d) => (typeof d.desc === "string" ? d.desc : "");
+
+// data.json has the recipe unless no member scanned it (added by hand in the
+// addon): then recipes.json supplies name, reagents, output and description.
+// noData is set when neither source has the recipe.
 function recipeInfo(id) {
   const r = data.recipes[id];
-  const name = r && r.name ? r.name : "Recipe " + id;
-  return { id, name, r: r || {} };
+  const d = dbRecipe(id);
+  if (r) return { id, name: r.name || (d && d.name) || "Recipe " + id, r };
+  if (d) return { id, name: d.name, r: recipeFromDb(d), desc: descOf(d), fromDb: true };
+  return { id, name: "Recipe " + id, r: {}, noData: true };
 }
 
 function itemName(id) {
@@ -473,12 +492,9 @@ function recipesOf(profId) {
 
 // Recipe of recipes.json that no member knows. Same fields as a data.json recipe.
 function unknownRecipe(id) {
-  const d = Object.hasOwn(recipesDb.recipes, id) ? recipesDb.recipes[id] : null;
+  const d = dbRecipe(id);
   if (!d) return null;
-  const r = { outputQty: d.outputQty, reagents: d.reagents || [] };
-  if (d.output !== undefined) r.output = d.output;
-  const desc = typeof d.desc === "string" ? d.desc : "";
-  return { id, name: d.name, r, knownBy: [], unknown: true, desc };
+  return { id, name: d.name, r: recipeFromDb(d), knownBy: [], unknown: true, desc: descOf(d) };
 }
 
 const catName = (n) => (n === "SEASON OF DISCOVERY" ? "Season of Discovery" : n);
@@ -559,9 +575,9 @@ function matches(rec, pq) {
   if (pq.name && !rec.name.toLowerCase().includes(pq.name)) return false;
   if (!pq.terms.length) return true;
   // # terms match the addon tip of a known recipe, or the spell description
-  // (recipes.json) of a not learned one: the same result whether or not
-  // Wowhead data has been fetched yet.
-  const tip = (rec.unknown ? rec.desc : tipOf(rec.r)).toLowerCase();
+  // (recipes.json) of a not learned one or of a known one without an addon
+  // tip: the same result whether or not Wowhead data has been fetched yet.
+  const tip = (rec.unknown ? rec.desc : tipOf(rec.r) || rec.desc || "").toLowerCase();
   return pq.terms.every((t) => tip.includes(t));
 }
 
@@ -719,7 +735,7 @@ function renderDetail() {
     if (fallback) fallback.replaceWith(wb); else itemRow.appendChild(wb);
   });
   box.appendChild(el("h3", "section", "Reagents:"));
-  if (!rec.unknown && !data.recipes[rec.id]) {
+  if (rec.noData) {
     box.appendChild(el("div", "dim", "No recipe data"));
   } else {
     for (const [iid, n] of rec.r.reagents || []) {
@@ -746,8 +762,8 @@ function renderDetail() {
       if (validId(iid)) {
         withItem(iid, true, alive, (e) => {
           showIcon(frame, e, "medium");
-          // An unknown recipe has reagents that data.json may not name: Wowhead does.
-          const t = rec.unknown && !(data.items[iid] && data.items[iid].name) ? wtipOf(iid) : null;
+          // A recipe from recipes.json has reagents that data.json may not name: Wowhead does.
+          const t = (rec.unknown || rec.fromDb) && !(data.items[iid] && data.items[iid].name) ? wtipOf(iid) : null;
           if (t && t.lines[0] && t.lines[0].segs.length) text.textContent = n + "x " + t.lines[0].segs.map((x) => x.t).join("");
         });
       }

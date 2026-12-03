@@ -94,6 +94,9 @@ fs.writeFileSync(path.join(siteDir, "order.json"), JSON.stringify({ professions:
   Amy: { 1: { savedAt: 2000, recipes: [5] } }, Bob: { 1: { recipes: [5] } }, Cy: { 1: { savedAt: 2000, recipes: [5] } }, Zed: { 1: { savedAt: 1000, recipes: [5] } } },
   recipes: { 5: { name: "R", reagents: [] } }, items: {} }));
 fs.writeFileSync(path.join(siteDir, "order.html"), plainHtml.replace(dataUrlMeta, "$1order.json$2"));
+// A member knows recipes that no member scanned: data.json has no entry for them, recipes.json has (3320 reagents, 3321 desc only).
+fs.writeFileSync(path.join(siteDir, "dbonly.json"), JSON.stringify({ professions: { 164: "Blacksmithing" }, members: { Ng: { 164: { savedAt: 1795383147, recipes: [3320, 3321] } } }, recipes: {}, items: {} }));
+fs.writeFileSync(path.join(siteDir, "dbonly.html"), indexHtml.replace(dataUrlMeta, "$1dbonly.json$2").replace(recipesUrlMeta, "$1recipes.json$2"));
 // A guild profession (1) that recipes.json does not list.
 fs.writeFileSync(path.join(siteDir, "catnoprof.html"), indexHtml.replace(dataUrlMeta, "$1spell.json$2").replace(recipesUrlMeta, "$1recipes.json$2"));
 
@@ -1014,6 +1017,21 @@ async function main() {
   await loadCat("/order.html");
   eq("known by: oldest save first, equal times by name, missing savedAt last (against name order)",
     await ev(`[...document.querySelectorAll('#detail .known')].map(e => e.children[0].textContent)`), ["Zed", "Amy", "Cy", "Bob"]);
+
+  await loadCat("/dbonly.html");
+  const dbKnown = () => ev(`[...document.querySelectorAll('#list .recipe:not(.unknown)')].map(e => e.textContent)`);
+  const dbUnknown = () => ev(`[...document.querySelectorAll('#list .recipe.unknown')].map(e => e.textContent)`);
+  eq("recipe known by a member but only in recipes.json: known with its recipes.json name, not in Not learned",
+    [await dbKnown(), (await dbUnknown()).includes("Copper Sword"), (await dbUnknown()).includes("Bronze Axe")], [["Copper Sword", "Bronze Axe"], false, false]);
+  await selectRow("Copper Sword");
+  await waitFor(`document.getElementById('detail').innerText.includes('4x Copper Ingot')`, "reagent names from Wowhead");
+  eq("recipes.json only recipe: detail has reagents and the member, no 'No recipe data'",
+    [await detailName(), (await detailText()).includes("No recipe data"), (await detailText()).includes("4x Copper Ingot"), (await knownRows()).map((k) => k[0])], ["Copper Sword", false, true, ["Ng"]]);
+  await setSearch("sword");
+  eq("search by name finds the recipes.json only recipe", await dbKnown(), ["Copper Sword"]);
+  await setSearch("#agi");
+  eq("# term matches the recipes.json description of a known recipe that has no addon tip", await dbKnown(), ["Bronze Axe"]);
+  await setSearch("");
 
   // Gaps: a profession with no recipes.json entry, a spell recipe in cat mode, corrupt stored values
   await loadCat("/catnoprof.html");
