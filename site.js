@@ -10,8 +10,13 @@ const SHARE_LINE = '/run local n,m=0,"" for _,i in ipairs(C_TradeSkillUI.GetAllR
 
 const $ = (id) => document.getElementById(id);
 
+// Phone layout (the same query is in site.css): one pane at a time, list then detail.
+const PHONE_QUERY = "(max-width: 700px), (max-height: 500px)";
+const phone = window.matchMedia(PHONE_QUERY);
+
 let data = null;
 let recipesDb = null; // recipes.json (all recipes by profession and category), null when it did not load
+let scrolledTab = null; // the tab last scrolled into view (the tab row scrolls sideways on phones)
 let currentTab = null; // profession ID string
 let query = "";
 let searchAll = true; // search all professions (All view) or only the selected tab
@@ -637,7 +642,10 @@ function buildRow(item, idx) {
   row.dataset.idx = idx;
   row.setAttribute("aria-selected", "false");
   row.tabIndex = -1;
-  row.addEventListener("click", () => select(idx));
+  row.addEventListener("click", () => {
+    select(idx);
+    openDetail();
+  });
   watchRow(row, whRefOfRecipe(item.rec));
   return row;
 }
@@ -704,9 +712,74 @@ function idLine(id) {
   return line;
 }
 
+// Phone layout: #app has the class showdetail while the detail shows. The
+// detail view has a history entry (state {detail: true}), so the phone's back
+// button returns to the list.
+let listTop = 0; // scrollTop of the list when the detail opened (a hidden list loses it)
+let pendingBack = false; // a history.back() that we started has not fired its popstate yet
+
+function openDetail() {
+  if (!phone.matches) return;
+  const app = $("app");
+  if (!app.classList.contains("showdetail")) listTop = $("list").scrollTop;
+  app.classList.add("showdetail");
+  // While a back is pending, onPopState pushes the entry when it arrives.
+  if (!pendingBack && !(history.state && history.state.detail)) history.pushState({ detail: true }, "");
+  $("detail").scrollTop = 0;
+}
+
+function closeDetail() {
+  const app = $("app");
+  if (!app.classList.contains("showdetail")) return;
+  app.classList.remove("showdetail");
+  $("list").scrollTop = listTop;
+  const row = $("listbox").querySelector('.recipe[aria-selected="true"]');
+  if (row) row.focus({ preventScroll: true });
+}
+
+// Removes the detail entry from the history. history.back() is async: pendingBack
+// marks the popstate it causes. history.state changes only at that popstate, so a
+// second call before it would go back one entry too far.
+function dropDetailEntry() {
+  if (pendingBack || !(history.state && history.state.detail)) return;
+  pendingBack = true;
+  history.back();
+}
+
+// A render (tab, search, filter) shows the list: the old detail is gone.
+function leaveDetail() {
+  const app = $("app");
+  if (!app.classList.contains("showdetail")) return;
+  app.classList.remove("showdetail");
+  dropDetailEntry();
+}
+
+function onPopState() {
+  if (pendingBack) {
+    // The popstate of our own back. A detail that opened meanwhile gets its entry now.
+    pendingBack = false;
+    if ($("app").classList.contains("showdetail")) history.pushState({ detail: true }, "");
+    return;
+  }
+  // A detail entry that the page does not show (forward, reload) becomes a plain entry.
+  if (history.state && history.state.detail) history.replaceState(null, "");
+  closeDetail();
+}
+
+function backButton() {
+  const b = el("button", "backbtn", "← Back to list");
+  b.type = "button";
+  b.addEventListener("click", () => {
+    closeDetail();
+    dropDetailEntry();
+  });
+  return b;
+}
+
 function renderDetail() {
   const box = $("detail");
   box.textContent = "";
+  box.appendChild(backButton());
   const token = ++detailToken;
   const alive = () => token === detailToken;
   const item = visible[selected];
@@ -828,7 +901,12 @@ function renderTabs() {
   }
   // Update in place so a focused tab keeps focus.
   for (const b of nav.children) {
-    b.setAttribute("aria-pressed", !(query.trim() && searchAll) && b.dataset.prof === currentTab ? "true" : "false");
+    const on = !(query.trim() && searchAll) && b.dataset.prof === currentTab;
+    b.setAttribute("aria-pressed", on ? "true" : "false");
+    if (on && scrolledTab !== b.dataset.prof) {
+      scrolledTab = b.dataset.prof;
+      b.scrollIntoView({ inline: "nearest", block: "nearest" });
+    }
   }
 }
 
@@ -944,6 +1022,7 @@ function renderList(keep) {
 
 function render() {
   if (!data) return;
+  leaveDetail();
   try {
     renderTabs();
     renderList();
@@ -963,6 +1042,15 @@ function setupShare() {
   const input = $("share-line");
   const btn = $("copy");
   input.value = SHARE_LINE;
+  // The toggle exists on phones only. The block starts folded and folds again when the phone layout starts.
+  const box = $("share");
+  const toggle = $("sharetoggle");
+  const setOpen = (open) => {
+    box.classList.toggle("open", open);
+    toggle.setAttribute("aria-expanded", open ? "true" : "false");
+  };
+  toggle.addEventListener("click", () => setOpen(!box.classList.contains("open")));
+  phone.addEventListener("change", () => setOpen(false));
   let timer = null;
   btn.addEventListener("click", async () => {
     let ok = false;
@@ -992,7 +1080,7 @@ const KEY_STEP = 2; // percent of the pane width per arrow key press
 function setupSplitter() {
   const bar = $("splitter");
   const panes = $("panes");
-  const stacked = window.matchMedia("(max-width: 700px)");
+  const stacked = phone;
   let wanted = null;
   const total = () => panes.clientWidth;
   const bounds = () => {
@@ -1142,6 +1230,13 @@ async function loadRecipes(url) {
 }
 
 async function init() {
+  window.addEventListener("popstate", onPopState);
+  if (history.state && history.state.detail) history.replaceState(null, "");
+  phone.addEventListener("change", () => {
+    if (phone.matches) return;
+    closeDetail();
+    dropDetailEntry();
+  });
   setupShare();
   setupSplitter();
   $("listmsg").textContent = "Loading...";

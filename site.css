@@ -188,14 +188,43 @@ h2.group { margin: 0; padding: 4px 8px; color: var(--gold); font-size: 15px; fon
 .share p { margin: 0; color: var(--light); }
 .share-row { display: flex; gap: 6px; }
 #share-line { flex: 1; min-width: 0; font: 12px ui-monospace, Consolas, monospace; }
-@media (max-width: 700px) {
+/* The share toggle is for phones: on desktop the share block always shows everything. */
+.sharetoggle { display: none; }
+.backbtn { display: none; }
+/* Phone layout: the same query is PHONE_QUERY in site.js. The panes show the list or the
+   detail (#app.showdetail), never both. #app stays a 100dvh column, the pane scrolls inside. */
+@media (max-width: 700px), (max-height: 500px) {
   #app { padding: 12px; }
-  #app { height: auto; min-height: 100vh; min-height: 100dvh; }
-  .panes { flex-direction: column; flex: none; }
-  .list { flex: none; min-width: 0; max-height: 45vh; }
   .splitter { display: none; }
-  .detail { flex: none; }
+  .list, .detail { flex: 1; min-width: 0; }
+  #app.showdetail .list, #app:not(.showdetail) .detail { display: none; }
+  .backbtn { display: block; width: 100%; min-height: 40px; margin: 0 0 8px; text-align: left; }
+  input, #share-line { font-size: 16px; }
+  .share { display: block; grid-column: 2; grid-row: 1 / span 2; align-self: start; }
+  .sharetoggle { display: block; width: 100%; min-height: 40px; text-align: left; }
+  .share:not(.open) > p, .share:not(.open) > .share-row { display: none; }
+  .share.open > .sharetoggle { margin-bottom: 6px; }
+  .tabs { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  .tabs::-webkit-scrollbar { display: none; }
+  .tab { flex: none; min-height: 40px; }
+  .recipe { display: flex; align-items: center; min-height: 40px; }
+  .cathead { min-height: 40px; }
+  .searchopt { min-height: 28px; }
+}
+@media (max-width: 700px) and (min-height: 501px) {
   .toprow { grid-template-columns: 1fr; }
   .share { grid-column: 1; grid-row: 3 / span 2; }
-  }
+}
+/* Landscape phone: the header takes little height. The search options, the search and the
+   share line stand in one row; an opened share block gets its own row below. */
+@media (max-height: 500px) {
+  #app { padding: 8px 12px; gap: 2px; }
+  h1 { font-size: 16px; }
+  .tabs { margin-top: 2px; }
+  .toprow { grid-template-columns: auto 1fr auto; grid-template-rows: auto; align-items: center; margin-top: 0; }
+  .searchopts { grid-column: 1; grid-row: 1; flex-direction: column; align-self: center; gap: 0; }
+  #search { grid-column: 2; grid-row: 1; }
+  .share { grid-column: 3; grid-row: 1; align-self: center; }
+  .share.open { grid-column: 1 / -1; grid-row: 2; }
+}
 .sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }

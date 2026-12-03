@@ -502,12 +502,100 @@ async function main() {
   const ver = await ev(`(() => { const v = document.getElementById('version').getBoundingClientRect(), t = document.querySelector('h1').getBoundingClientRect(), s = document.getElementById('share').getBoundingClientRect(); return {text: document.getElementById('version').textContent, vt: v.top, vr: v.right, vb: v.bottom, tt: t.top, tb: t.bottom, tr: t.right, sr: s.right, st: s.top}; })()`);
   check("1280x800: version shown at the top right, in the title row",
     /^v\d+\.\d+\.\d+$/.test(ver.text) && ver.vb <= ver.st && ver.vt < ver.tb && ver.vb > ver.tt && ver.vr > ver.tr && Math.abs(ver.vr - ver.sr) <= 1, ver);
-  await S("Emulation.setDeviceMetricsOverride", { width: 600, height: 800, deviceScaleFactor: 1, mobile: false });
+  const metrics = (width, height, mobile) => S("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile });
+  await metrics(600, 800, false);
   const narrow = await geo();
-  check("600px: panes stack", narrow.dt >= narrow.lb, narrow);
+  const vis = (id) => ev(`getComputedStyle(document.getElementById(${JSON.stringify(id)})).display !== 'none'`);
   check("600px: share box stacks below search, checkbox above search, no overlap with tabs", narrow.ht >= narrow.sb && narrow.lab2 <= narrow.st && narrow.sb <= narrow.tabt, narrow);
-  eq("600px: splitter hidden", await ev(`getComputedStyle(document.getElementById('splitter')).display`), "none");
-  await S("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
+  eq("600px: splitter hidden, list shown and detail hidden (one pane at a time)", [await vis("splitter"), await vis("list"), await vis("detail")], [false, true, false]);
+
+  // Phone layout: list, then detail page
+  await clickTab("Blacksmithing");
+  await metrics(375, 740, true);
+  await sleep(100);
+  const view = () => ev(`[getComputedStyle(document.getElementById('list')).display !== 'none', getComputedStyle(document.getElementById('detail')).display !== 'none']`);
+  const backShown = () => ev(`getComputedStyle(document.querySelector('#detail .backbtn')).display !== 'none'`);
+  const histDetail = () => ev(`!!(history.state && history.state.detail)`);
+  eq("375x740: initial view is the list, detail hidden", await view(), [true, false]);
+  const pane = await ev(`(() => { const l = document.getElementById('list').getBoundingClientRect(), a = document.getElementById('app').getBoundingClientRect(); return {lb: l.bottom, ab: a.bottom, ih: innerHeight, sh: document.documentElement.scrollHeight}; })()`);
+  check("375x740: no page scroll, the list pane fills down to the bottom of the app", pane.sh <= pane.ih && pane.lb >= pane.ab - 13, pane);
+  const ph = await ev(`(() => { const t = [...document.querySelectorAll('.tab')].map((e) => e.getBoundingClientRect()); const n = document.getElementById('tabs'); const r = document.querySelector('#list .recipe').getBoundingClientRect(); return {tops: new Set(t.map((b) => Math.round(b.top))).size, th: Math.min(...t.map((b) => b.height)), rh: r.height, scrolls: n.scrollWidth > n.clientWidth, font: getComputedStyle(document.getElementById('search')).fontSize, font2: getComputedStyle(document.getElementById('share-line')).fontSize, sw: document.documentElement.scrollWidth, iw: innerWidth}; })()`);
+  check("375x740: tabs on one row, scrolling sideways, tabs and rows at least 40px tall", ph.tops === 1 && ph.scrolls && ph.th >= 40 && ph.rh >= 40, ph);
+  check("375x740: inputs are 16px (no iOS zoom), no horizontal overflow", ph.font === "16px" && ph.font2 === "16px" && ph.sw <= ph.iw, ph);
+  const fold = () => ev(`(() => { const s = document.getElementById('share'); return {open: document.getElementById('sharetoggle').getAttribute('aria-expanded') === 'true', line: document.getElementById('share-line').checkVisibility(), sum: document.getElementById('sharetoggle').getBoundingClientRect().height}; })()`);
+  const folded = await fold();
+  check("375x740: share folded: command row hidden, toggle shown", !folded.open && !folded.line && folded.sum >= 40, folded);
+  await click("#sharetoggle");
+  const unfolded = await fold();
+  check("375x740: a tap on the toggle opens the instructions and the command row", unfolded.open && unfolded.line, unfolded);
+  await click("#sharetoggle");
+  await ev(`document.querySelector('#list .recipe').focus()`);
+  await key("ArrowDown", "ArrowDown", 40);
+  eq("375x740: arrow key selection keeps the list view", [await view(), await histDetail()], [[true, false], false]);
+  await ev(`(() => { const l = document.getElementById('list'); l.style.flex = 'none'; l.style.maxHeight = '90px'; l.scrollTop = 0; })()`);
+  await ev(`document.getElementById('list').scrollTop = 30`);
+  await click("#list .recipe", 1);
+  const top0 = await ev(`listTop`);
+  check("375x740: the list was scrolled when the detail opened", top0 > 0, top0);
+  eq("375x740: a tap on a recipe shows the detail, hides the list, shows Back, adds a history entry", [await view(), await backShown(), await histDetail()], [[false, true], true, true]);
+  const bb = await ev(`(() => { const b = document.querySelector('#detail .backbtn').getBoundingClientRect(), d = document.getElementById('detail').getBoundingClientRect(); return {bt: b.top, dt: d.top, bh: b.height, st: document.getElementById('detail').scrollTop}; })()`);
+  check("375x740: Back button at the top of the detail, detail scrolled to 0", bb.bt - bb.dt < 20 && bb.bh >= 40 && bb.st === 0, bb);
+  await click("#detail .backbtn");
+  await waitFor(`getComputedStyle(document.getElementById('list')).display !== 'none'`, "list after Back");
+  eq("375x740: Back shows the list again, list scroll kept, focus on the selected row",
+    [await view(), await ev(`document.getElementById('list').scrollTop`), await ev(`document.activeElement.getAttribute('aria-selected') + ':' + document.activeElement.className`)], [[true, false], top0, "true:recipe"]);
+  await click("#list .recipe", 1);
+  const hlen = await ev(`history.length`);
+  await ev(`document.querySelectorAll("#list .recipe")[1].click()`);
+  eq("375x740: opening the detail again does not push a second history entry", await ev(`history.length`), hlen);
+  await ev(`history.back()`);
+  await waitFor(`getComputedStyle(document.getElementById('list')).display !== 'none'`, "list after history.back");
+  eq("375x740: the phone back button (history.back) returns to the list", [await view(), await histDetail()], [[true, false], false]);
+  await click("#list .recipe", 1);
+  const here = await ev(`location.href`);
+  await ev(`(() => { const b = document.querySelector('#detail .backbtn'); b.click(); b.click(); })()`);
+  await sleep(300);
+  eq("375x740: a double tap on Back goes back one entry only, the page stays", [await ev(`location.href`), await view(), await histDetail()], [here, [true, false], false]);
+  await ev(`document.querySelector('#list .recipe').focus()`);
+  await key("Enter", "Enter", 13, "\r");
+  eq("375x740: Enter on a focused row shows the detail", await view(), [false, true]);
+  await clickTab("Tailoring");
+  await waitFor(`getComputedStyle(document.getElementById('list')).display !== 'none'`, "list after tab change");
+  await sleep(100);
+  eq("375x740: changing the tab in the detail view returns to the list, history in step", [await view(), await histDetail()], [[true, false], false]);
+  const sel = await ev(`document.querySelector('.tab[aria-pressed=true]').getBoundingClientRect().right <= innerWidth + 1 && document.querySelector('.tab[aria-pressed=true]').getBoundingClientRect().left >= -1`);
+  check("375x740: the selected tab is scrolled into view", sel);
+  await ev(`document.getElementById('list').style.cssText = ''`);
+  // Search input in the detail view returns to the list, history in step
+  await click("#list .recipe", 1);
+  eq("375x740: detail open before the search check", [await view(), await histDetail()], [[false, true], true]);
+  await setSearch("a");
+  await waitFor(`getComputedStyle(document.getElementById('list')).display !== 'none'`, "list after search input");
+  await sleep(100);
+  eq("375x740: a search input change in the detail view returns to the list, history in step", [await view(), await histDetail()], [[true, false], false]);
+  await setSearch("");
+  // Race: a row tap right after leaving the detail (history.back is still pending) must open the detail
+  await click("#list .recipe", 1);
+  await ev(`(() => { document.querySelector('.tab[aria-pressed=false]').click(); document.querySelector('#list .recipe').click(); })()`);
+  await sleep(300);
+  eq("375x740: a row tap right after a tab change in the detail view shows the detail, history state is the detail", [await view(), await histDetail()], [[false, true], true]);
+  await ev(`history.back()`);
+  await waitFor(`getComputedStyle(document.getElementById('list')).display !== 'none'`, "list after race check");
+  await sleep(100);
+
+  await metrics(740, 375, true);
+  await sleep(100);
+  const land = await ev(`(() => { const l = document.getElementById('list').getBoundingClientRect(), d = document.getElementById('detail'); return {lh: l.height, dd: getComputedStyle(d).display, sw: document.documentElement.scrollWidth, iw: innerWidth}; })()`);
+  check("740x375: phone layout, one pane (list) with height over 200, no overflow", land.dd === "none" && land.lh > 200 && land.sw <= land.iw, land);
+
+  await click("#list .recipe", 1);
+  eq("740x375: detail open before resizing to desktop", await histDetail(), true);
+  await metrics(1280, 800, false);
+  await waitFor(`!(history.state && history.state.detail)`, "no detail history state after the resize");
+  await sleep(100);
+  const deskAfter = await ev(`(() => { const l = document.getElementById('list').getBoundingClientRect(), d = document.getElementById('detail').getBoundingClientRect(); return {lr: l.right, dl: d.left, dw: d.width, bb: getComputedStyle(document.querySelector('#detail .backbtn')).display, sum: getComputedStyle(document.getElementById('sharetoggle')).display, line: document.getElementById('share-line').checkVisibility(), p: document.querySelector('#share > p').checkVisibility(), sline: document.getElementById('share-line').getBoundingClientRect().height}; })()`);
+  check("1280x800 after the phone checks: both panes, no Back button, share fully shown, no toggle", deskAfter.lr <= deskAfter.dl && deskAfter.dw > 0 && deskAfter.bb === "none" && deskAfter.line && deskAfter.p && deskAfter.sum === "none" && deskAfter.sline > 0, deskAfter);
+  await metrics(1280, 800, false);
 
   // Splitter
   const listW = () => ev(`document.getElementById('list').getBoundingClientRect().width`);
