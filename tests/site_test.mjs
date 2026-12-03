@@ -982,6 +982,34 @@ async function main() {
   await ev(`localStorage.setItem('mng.searchUnlearned', "garbage")`);
   await loadCat();
   eq("corrupt stored not learned choice means on", await ubox(), true);
+
+  // Recipe ID: the detail line, the copy button and the $id search term
+  const idText = () => ev(`document.querySelector('#detail .idline').firstChild.textContent`);
+  await setSearch("$3319");
+  eq("$id finds exactly that recipe, detail shows its ID", [await names(), await detailName(), await idText()], [["Copper Mace"], "Copper Mace", "ID 3319"]);
+  await setSearch("$331");
+  eq("$id is not a prefix match", await names(), []);
+  await setSearch("copper $3319");
+  eq("$id plus name part", await names(), ["Copper Mace"]);
+  await setSearch("zzz $3319");
+  eq("$id plus a name that does not match finds nothing", await names(), []);
+  await setSearch("$3319 $2663");
+  eq("two different $id terms find nothing", await names(), []);
+  await setSearch("$ copper $3319 #");
+  eq("a $ without digits is ignored", await names(), ["Copper Mace"]);
+  await setSearch("$3320");
+  eq("not learned recipe found by $id with the checkbox on, detail shows its ID", [await names(), await idText()], [["Copper Sword"], "ID 3320"]);
+  await ev(`window.__copied = []; Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: (v) => { window.__copied.push(v); return Promise.resolve(); } } })`);
+  await click("#detail .idcopy");
+  await waitFor(`document.querySelector('#detail .idcopy').textContent === 'Copied'`, "ID Copied label");
+  eq("copy button writes the digits of the ID", await ev(`window.__copied`), ["3320"]);
+  await ev(`Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: () => Promise.reject(new Error('denied')) } })`);
+  await click("#detail .idcopy");
+  await waitFor(`document.querySelector('#detail .idcopy').textContent === 'Copy failed'`, "ID Copy failed label");
+  await waitFor(`document.querySelector('#detail .idcopy').textContent === 'Copy'`, "ID button label restored");
+  await click("#searchunlearned");
+  eq("not learned off: $id of a not learned recipe finds nothing", await names(), []);
+  await click("#searchunlearned");
   await ev(`localStorage.clear()`);
   await loadCat("/order.html");
   eq("known by: oldest save first, equal times by name, missing savedAt last (against name order)",

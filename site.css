@@ -178,6 +178,8 @@ h2.group { margin: 0; padding: 4px 8px; color: var(--gold); font-size: 15px; fon
 .rlink:hover .rtext { text-decoration: underline; }
 .reagent { display: flex; align-items: center; gap: 10px; margin: 0 1px 8px; color: #bfbfbf; font-size: 15px; }
 .note, .dim { color: var(--dim); }
+.idline { margin: -4px 0 8px; }
+.idcopy { margin-left: 8px; padding: 0 6px; font-size: 12px; color: var(--dim); }
 .known { display: flex; justify-content: space-between; gap: 12px; padding: 1px 0; }
 .kdate { color: var(--dim); }
 .titlebar { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }

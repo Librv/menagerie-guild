@@ -536,18 +536,26 @@ function saveCollapsed(profId, set) {
   try { localStorage.setItem(COLLAPSED_PREFIX + profId, JSON.stringify([...set])); } catch (e) { /* storage blocked: not kept */ }
 }
 
-// Same rules as the addon search: "name part #term #term".
+// Same rules as the addon search: "name part #term #term", plus "$id" terms:
+// a recipe ID, matched exactly (not as a prefix). A "$" without digits is ignored.
 function parseQuery(q) {
   q = q.toLowerCase();
+  const ids = [];
+  q = q.replace(/\$(\d*)/g, (m, d) => {
+    if (d) ids.push(Number(d));
+    return " ";
+  });
   const parts = q.split("#");
   return {
     name: parts[0].trim(),
     terms: parts.slice(1).map((t) => t.trim()).filter((t) => t),
+    ids,
   };
 }
 
 function matches(rec, pq) {
   if (rec.unknown && !searchUnlearned) return false;
+  if (pq.ids.some((n) => n !== Number(rec.id))) return false;
   if (pq.name && !rec.name.toLowerCase().includes(pq.name)) return false;
   if (!pq.terms.length) return true;
   // # terms match the addon tip of a known recipe, or the spell description
@@ -661,6 +669,25 @@ function whPageLink(ref) {
   return a;
 }
 
+// "ID <id>" with a button that copies the ID (for /mng guild add).
+function idLine(id) {
+  const line = el("div", "dim idline", "ID " + id);
+  const btn = el("button", "idcopy", "Copy");
+  btn.type = "button";
+  let timer = 0;
+  btn.addEventListener("click", async () => {
+    let msg = "Copied";
+    try {
+      await navigator.clipboard.writeText(String(id));
+    } catch (e) { msg = "Copy failed"; }
+    btn.textContent = msg;
+    clearTimeout(timer);
+    timer = setTimeout(() => { btn.textContent = "Copy"; }, 1500);
+  });
+  line.appendChild(btn);
+  return line;
+}
+
 function renderDetail() {
   const box = $("detail");
   box.textContent = "";
@@ -676,6 +703,7 @@ function renderDetail() {
   const title = el("h2", "dname", rec.name);
   if (ref !== undefined) title.appendChild(whPageLink(ref));
   box.appendChild(title);
+  box.appendChild(idLine(rec.id));
   const itemRow = el("div", "itemrow");
   const bigIcon = iconFrame("", "large");
   itemRow.appendChild(bigIcon);
