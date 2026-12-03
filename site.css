@@ -65,14 +65,18 @@ h2.group { margin: 0; padding: 4px 8px; color: var(--gold); font-size: 15px; fon
   padding: 4px 8px 4px 6px;
   border-left: 2px solid transparent;
 }
+/* A category header is a line (the borders and the background) with the tick box and the
+   header button side by side: a button cannot hold the box. */
+.catline { display: flex; align-items: center; position: relative; border-bottom: 1px solid var(--divider); }
+.catline.linesec { margin-top: 10px; font-size: 16px; background: var(--stripe); border-top: 1px solid var(--divider); }
 .cathead {
   display: flex;
   align-items: center;
   gap: 6px;
-  width: 100%;
+  flex: 1;
+  min-width: 0;
   text-align: left;
   border: 0;
-  border-bottom: 1px solid var(--divider);
   background: transparent;
   padding: 4px 8px;
   color: var(--gold);
@@ -82,15 +86,15 @@ h2.group { margin: 0; padding: 4px 8px; color: var(--gold); font-size: 15px; fon
 /* The glyph is centered in a 1em square, so the rotation for the folded state turns it in place. */
 .cathead .arrow { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 1em; height: 1em; line-height: 1; }
 .cathead[aria-expanded="false"] .arrow { transform: rotate(-90deg); }
-.cathead.sechead { margin-top: 10px; padding: 6px 8px; font-size: 16px; font-weight: 700; background: var(--stripe); border-top: 1px solid var(--divider); border-bottom: 1px solid var(--divider); }
+.cathead.sechead { padding: 6px 8px; font-size: 16px; font-weight: 700; }
 .cathead.sub { padding-left: 20px; }
 /* The Not learned part (its title and its categories) is purple, the learned categories are gold. */
 .cathead.sechead, .cathead.sub { color: var(--cat); }
 .catrows.sub .recipe { padding-left: 18px; }
 /* The counts of all headers (known, Not learned and its inner ones) stand left-aligned in one
    column near the right edge of the list (room for 3 digits). The right padding keeps the name
-   out of that column. */
-.cathead { position: relative; padding-right: 64px; }
+   out of that column. The count is placed against the line (the button is not positioned). */
+.cathead { padding-right: 64px; }
 .cathead .catname { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cathead .catcount { position: absolute; left: calc(100% - 48px); top: 50%; transform: translateY(-50%); color: var(--light); font-weight: 400; font-variant-numeric: tabular-nums; }
 /* A not learned name keeps its quality color (also the !important one of the Wowhead stylesheet),
@@ -180,6 +184,24 @@ h2.group { margin: 0; padding: 4px 8px; color: var(--gold); font-size: 15px; fon
 .note, .dim { color: var(--dim); }
 .idline { margin: -4px 0 8px; }
 .idcopy { margin-left: 8px; padding: 0 6px; font-size: 12px; color: var(--dim); }
+.idline .idcopy { vertical-align: middle; }
+.idcopy[hidden] { display: none; }
+.idsel { accent-color: var(--gold); width: 1em; height: 1em; margin: 0 0 0 10px; padding: 0; vertical-align: middle; cursor: pointer; }
+/* While something is ticked, every row gets a box before its icon. The box is a
+   span with role="checkbox": a real input cannot sit inside a button. */
+.rsel, .cattick { display: none; position: relative; flex: none; box-sizing: border-box; width: 1em; height: 1em; margin-right: 8px; vertical-align: middle; border: 1px solid var(--dim); border-radius: 2px; cursor: pointer; }
+#listbox.hasticks .rsel, #listbox.hasticks .cattick { display: inline-block; }
+.cattick { margin: 0 0 0 8px; }
+.linesub .cattick { margin-left: 20px; }
+#listbox.hasticks .cathead { padding-left: 6px; }
+.cattick:focus-visible { outline: 1px solid var(--gold); outline-offset: 2px; }
+.listall { display: block; padding: 4px 8px; color: var(--dim); border-bottom: 1px solid var(--divider); }
+.listall[hidden] { display: none; }
+.listall input { accent-color: var(--gold); width: 1em; height: 1em; margin: 0 6px 0 0; vertical-align: middle; }
+.recipe[aria-checked="true"] .rsel, .cattick[aria-checked="true"], .cattick[aria-checked="mixed"] { border-color: var(--gold); }
+.recipe[aria-checked="true"] .rsel, .cattick[aria-checked="true"] { background: var(--gold); }
+.cattick[aria-checked="mixed"]::after { content: ""; position: absolute; left: 20%; right: 20%; top: calc(50% - 1px); height: 2px; background: var(--gold); }
+.recipe[aria-checked="true"] .rsel::after, .cattick[aria-checked="true"]::after { content: ""; position: absolute; left: 30%; top: 8%; width: 25%; height: 55%; border: solid #111; border-width: 0 2px 2px 0; transform: rotate(45deg); }
 .known { display: flex; justify-content: space-between; gap: 12px; padding: 1px 0; }
 .kdate { color: var(--dim); }
 .titlebar { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
@@ -209,6 +231,10 @@ h2.group { margin: 0; padding: 4px 8px; color: var(--gold); font-size: 15px; fon
   .tab { flex: none; min-height: 40px; }
   .recipe { display: flex; align-items: center; min-height: 40px; }
   .cathead { min-height: 40px; }
+  /* The tap target of the row box is 32px: the box is 20px, the ::before adds 6px on each side. */
+  .rsel, .cattick { width: 20px; height: 20px; }
+  .rsel { margin-right: 14px; margin-left: 6px; }
+  .rsel::before, .cattick::before { content: ""; position: absolute; inset: -6px; }
   .searchopt { min-height: 28px; }
 }
 @media (max-width: 700px) and (min-height: 501px) {

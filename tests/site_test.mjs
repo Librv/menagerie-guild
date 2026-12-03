@@ -887,7 +887,7 @@ async function main() {
     [[["Weapons", "1", "true"], ["Season of Discovery", "1", "true"], ["Armor", "1", "true"]], ["Copper Mace", "Dual Thing", "Copper Bracers"]]);
   eq("Not learned: one section at the bottom, open, with the count of all its rows; inner headers in game order with counts, indented; rows in file order",
     [await secHead(), await subHeads(), await names(),
-      await ev(`(() => { const l = document.getElementById('listbox').lastElementChild; return [l.firstElementChild.classList.contains('sechead'), l.querySelectorAll('.secrows .cathead.sub').length, l.querySelectorAll('.secrows .catrows.sub .recipe').length]; })()`)],
+      await ev(`(() => { const l = document.getElementById('listbox').lastElementChild; return [l.querySelector('.catline').classList.contains('linesec'), l.querySelectorAll('.secrows .cathead.sub').length, l.querySelectorAll('.secrows .catrows.sub .recipe').length]; })()`)],
     [[["Not learned", "3", "true"]], [["Weapons", "2", "true"], ["Armor", "1", "true"]],
       ["Copper Mace", "Dual Thing", "Copper Bracers", "Copper Sword", "Bronze Axe", "Iron Buckle"], [true, 2, 3]]);
   eq("categories: tabs are the guild professions plus each recipes.json profession that has recipes (Poisons; not No Recipes), sorted by name",
@@ -1101,6 +1101,191 @@ async function main() {
   await click("#searchunlearned");
   eq("not learned off: $id of a not learned recipe finds nothing", await names(), []);
   await click("#searchunlearned");
+
+  // Ticks: the box in the detail ID line ticks the shown recipe; while something is ticked
+  // the list shows boxes (rows, category headers, "All") and the detail shows Copy N IDs
+  await setSearch("");
+  await clickTab("Blacksmithing");
+  await selectRow("Copper Mace");
+  const selBox = (name) => rowIndex(name).then((i) => click("#list .recipe .rsel", i));
+  const boxesShown = () => ev(`[...document.querySelectorAll('#list .rsel, #list .cattick')].some(e => getComputedStyle(e).display !== 'none')`);
+  const ticked = () => ev(`[...document.querySelectorAll('#list .recipe')].filter(e => e.getAttribute('aria-checked') === 'true').map(e => e.textContent)`);
+  const checkedAttrs = () => ev(`document.querySelectorAll('#list .recipe[aria-checked]').length`);
+  const detBox = () => ev(`document.querySelector('#detail .idsel').checked`);
+  // The label of the Copy button, null when hidden or absent
+  const ctl = () => ev(`(() => { const c = document.querySelector('#detail .selcopy'); return !!c && !c.hidden && getComputedStyle(c).display !== 'none' ? c.textContent : null; })()`);
+  // "All" box: null when hidden, else "checked", "mixed" or "unchecked"
+  const allState = () => ev(`(() => { const l = document.getElementById('listall'), b = document.getElementById('listallbox'); if (l.hidden || getComputedStyle(l).display === 'none') return null; return b.indeterminate ? 'mixed' : b.checked ? 'checked' : 'unchecked'; })()`);
+  const catBoxSel = (cat) => `.cattick[data-cat="${cat}"]`;
+  const catState = (cat) => ev(`(() => { const b = document.querySelector('${catBoxSel(cat)}'); return getComputedStyle(b).display === 'none' ? null : b.getAttribute('aria-checked'); })()`);
+  const catBoxClick = (cat) => click(catBoxSel(cat));
+  const expanded = (cat) => ev(`document.querySelector('.cathead[data-cat="${cat}"]').getAttribute('aria-expanded')`);
+  const fakeClipboard = () => ev(`window.__copied = []; Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: (v) => { window.__copied.push(v); return Promise.resolve(); } } })`);
+  const idOf = (name) => rowIndex(name).then((i) => ev(`document.querySelectorAll('#list .recipe .rsel')[${i}].dataset.id`));
+  const idMace = await idOf("Copper Mace");
+  const idSword = await idOf("Copper Sword");
+  const idBracers = await idOf("Copper Bracers");
+  const idAxe = await idOf("Bronze Axe");
+  eq("nothing ticked: no list boxes, no All, no aria-checked, detail box unchecked, no Copy",
+    [await boxesShown(), await allState(), await catState("1"), await checkedAttrs(), await detBox(), await ctl()], [false, null, null, 0, false, null]);
+  // Space with no list boxes keeps its old behavior: it selects the focused row
+  await ev(`[...document.querySelectorAll('#list .recipe')].find(e => e.textContent === 'Copper Bracers').focus()`);
+  await key(" ", "Space", 32, " ");
+  eq("space with nothing ticked selects the row as before", [await selectedRows(), await ticked()], [["Copper Bracers"], []]);
+  await selectRow("Copper Mace");
+  await click("#detail .idsel");
+  eq("ticking the detail box shows the list boxes (hidden from the accessibility tree), All and Copy 1 ID, and ticks the shown row",
+    [await boxesShown(), await ev(`(() => { const b = document.querySelector('#list .rsel'); return [b.getAttribute('aria-hidden'), b.hasAttribute('role')]; })()`), await allState(), await ctl(), await ticked(), await detBox()],
+    [true, ["true", false], "mixed", "Copy 1 ID", ["Copper Mace"], true]);
+  const focusBefore = await ev(`document.activeElement.tagName + document.activeElement.textContent`);
+  await selBox("Copper Sword");
+  eq("a box click does not move the focus", await ev(`document.activeElement.tagName + document.activeElement.textContent`), focusBefore);
+  eq("a row box tick: Copy 2 IDs, selected recipe and detail unchanged",
+    [await ticked(), await selectedRows(), await detailName(), await ctl()], [["Copper Mace", "Copper Sword"], ["Copper Mace"], "Copper Mace", "Copy 2 IDs"]);
+  await selectRow("Copper Sword");
+  eq("selecting a ticked recipe shows its detail box checked", await detBox(), true);
+  await selectRow("Copper Bracers");
+  eq("selecting an unticked recipe shows its detail box unchecked", await detBox(), false);
+  await click("#detail .idsel");
+  eq("ticking the detail box ticks that row and updates the count", [await ticked(), await ctl()], [["Copper Mace", "Copper Bracers", "Copper Sword"], "Copy 3 IDs"]);
+  await click("#detail .idsel");
+  eq("unticking the detail box of a ticked recipe unticks its row, the other ticks stay", [await ticked(), await detBox(), await ctl()], [["Copper Mace", "Copper Sword"], false, "Copy 2 IDs"]);
+  await selectRow("Copper Mace");
+  await click("#detail .idsel");
+  await click("#detail .idsel");
+  // Tick order is now Sword, Mace
+  await fakeClipboard();
+  await click("#detail .selcopy");
+  await waitFor(`document.querySelector('#detail .selcopy').textContent === 'Copied'`, "select copy Copied label");
+  eq("copy writes the IDs separated by spaces in tick order (Sword first, then Mace)", await ev(`window.__copied`), [idSword + " " + idMace]);
+  await waitFor(`document.querySelector('#detail .selcopy').textContent === 'Copy 2 IDs'`, "select copy label restored");
+  await clickTab("Tailoring");
+  await clickTab("Blacksmithing");
+  eq("ticks stay after a tab change and back", [await ticked(), await ctl()], [["Copper Mace", "Copper Sword"], "Copy 2 IDs"]);
+  await setSearch("bracers");
+  eq("a ticked recipe hidden by a search still counts, the shown row is unticked", [await names(), await ticked(), await ctl()], [["Copper Bracers"], [], "Copy 2 IDs"]);
+  await setSearch("");
+  // Space ticks a focused row while the list boxes show (it does not select or open it), Enter still selects
+  await ev(`[...document.querySelectorAll('#list .recipe')].find(e => e.textContent === 'Copper Bracers').focus()`);
+  await key(" ", "Space", 32, " ");
+  eq("space on a focused row ticks it: selected recipe and detail unchanged, count follows",
+    [await ticked(), await selectedRows(), await detailName(), await ctl()], [["Copper Mace", "Copper Bracers", "Copper Sword"], ["Copper Mace"], "Copper Mace", "Copy 3 IDs"]);
+  await key(" ", "Space", 32, " ");
+  eq("space again unticks it", [await ticked(), await selectedRows(), await ctl()], [["Copper Mace", "Copper Sword"], ["Copper Mace"], "Copy 2 IDs"]);
+  await key("Enter", "Enter", 13, "\r");
+  eq("enter on the focused row still selects it", [await selectedRows(), await ticked()], [["Copper Bracers"], ["Copper Mace", "Copper Sword"]]);
+  await selectRow("Copper Mace");
+  // Phone: a tap on a row box ticks, it does not open the detail
+  await metrics(375, 740, true);
+  await sleep(100);
+  await selBox("Copper Bracers");
+  eq("375x740: a tap on a row box ticks it and keeps the list view", [await view(), await ticked()], [[true, false], ["Copper Mace", "Copper Bracers", "Copper Sword"]]);
+  const hit = await ev(`(() => { const r = document.querySelector('#list .rsel').getBoundingClientRect(); const y = r.top + r.height / 2; return [r.left - 4, r.right + 4].map((x) => document.elementFromPoint(x, y)?.classList.contains('rsel')); })()`);
+  eq("375x740: a tap 4px outside the row box edge still hits the box", hit, [true, true]);
+  await S("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
+  await sleep(100);
+  // No recipe selected: Copy stays above the empty message while ticks exist
+  await setSearch("zzz");
+  eq("a search with no match: Copy 3 IDs shows, no detail box, no All", [await names(), await ctl(), await ev(`!!document.querySelector('#detail .idsel')`), await allState()], [[], "Copy 3 IDs", false, null]);
+  await fakeClipboard();
+  await click("#detail .selcopy");
+  await waitFor(`document.querySelector('#detail .selcopy').textContent === 'Copied'`, "select copy Copied label with no recipe");
+  eq("copy with no recipe selected writes all ticked IDs in tick order", await ev(`window.__copied`), [[idSword, idMace, idBracers].join(" ")]);
+  await setSearch("");
+  // Untick one by one: the boxes go away with the last tick, the detail box stays
+  await selBox("Copper Bracers");
+  await selBox("Copper Mace");
+  eq("unticking two of three keeps the boxes", [await boxesShown(), await ticked(), await ctl()], [true, ["Copper Sword"], "Copy 1 ID"]);
+  await selBox("Copper Sword");
+  eq("unticking the last tick hides the boxes, All, aria-checked and Copy; the detail box stays",
+    [await boxesShown(), await allState(), await checkedAttrs(), await ctl(), await detBox(), await ev(`getComputedStyle(document.querySelector('#detail .idsel')).display !== 'none'`)], [false, null, 0, null, false, true]);
+
+  // Space on a row that unticks the last tick: the keyup must not click the row (select it, open the phone detail)
+  await selectRow("Copper Bracers");
+  await click("#detail .idsel");
+  await selectRow("Copper Mace");
+  await metrics(375, 740, true);
+  await sleep(100);
+  await ev(`[...document.querySelectorAll('#list .recipe')].find(e => e.textContent === 'Copper Bracers').focus()`);
+  await key(" ", "Space", 32, " ");
+  eq("375x740: space on a row that unticks the last tick does not select it or open the detail",
+    [await ticked(), await selectedRows(), await view()], [[], ["Copper Mace"], [true, false]]);
+  await S("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
+  await sleep(100);
+
+  // "All": the rows the list shows (folded categories too), other tabs are not touched
+  await click("#detail .idsel");
+  await click('.cathead[data-cat="3"]');
+  eq("Armor folded, Mace ticked: All is mixed", [await expanded("3"), await allState()], ["false", "mixed"]);
+  await click("#listallbox");
+  const allTicked = [await allState(), await ctl()];
+  await click('.cathead[data-cat="3"]');
+  eq("All ticks every shown row, the folded ones too (Copy 6 IDs), and is checked",
+    [allTicked, await ticked()], [["checked", "Copy 6 IDs"], ["Copper Mace", "Dual Thing", "Copper Bracers", "Copper Sword", "Bronze Axe", "Iron Buckle"]]);
+  await selBox("Dual Thing");
+  const oneOff = [await allState(), await ctl()];
+  await clickTab("Tailoring");
+  eq("unticking one row makes All mixed; on another tab All shows unchecked, the ticks of the first tab count",
+    [oneOff, await allState(), await ctl()], [["mixed", "Copy 5 IDs"], "unchecked", "Copy 5 IDs"]);
+  await click("#listallbox");
+  const tailoring = (await names()).length;
+  eq("All on the Tailoring tab ticks its rows", [await allState(), await ctl()], ["checked", "Copy " + (5 + tailoring) + " IDs"]);
+  await click("#listallbox");
+  eq("unticking All unticks only the shown rows", [await allState(), await ctl()], ["unchecked", "Copy 5 IDs"]);
+  await clickTab("Blacksmithing");
+  eq("the other tab kept its ticks", [await allState(), await ticked()], ["mixed", ["Copper Mace", "Copper Bracers", "Copper Sword", "Bronze Axe", "Iron Buckle"]]);
+  await click("#listallbox");
+  await click("#listallbox");
+  eq("unticking All with some ticked: all shown rows ticked first, then all unticked: the selection is empty and the boxes go away",
+    [await boxesShown(), await allState(), await ctl()], [false, null, null]);
+
+  // Category boxes: the rows under the header, a click does not fold
+  await click("#detail .idsel");
+  eq("category boxes show the state of their rows", [await catState("1"), await catState("2"), await catState("3"), await catState("u:1"), await catState("notlearned")], ["true", "false", "false", "false", "false"]);
+  await catBoxClick("u:1");
+  eq("a category box ticks its rows only and does not fold it", [await ticked(), await expanded("u:1"), await catState("u:1"), await catState("notlearned"), await ctl()],
+    [["Copper Mace", "Copper Sword", "Bronze Axe"], "true", "true", "mixed", "Copy 3 IDs"]);
+  await fakeClipboard();
+  await click("#detail .selcopy");
+  await waitFor(`document.querySelector('#detail .selcopy').textContent === 'Copied'`, "category copy Copied label");
+  eq("a category adds its rows in list order after the earlier ticks", await ev(`window.__copied`), [[idMace, idSword, idAxe].join(" ")]);
+  await catBoxClick("notlearned");
+  eq("the Not learned box covers its inner categories", [await ticked(), await catState("u:3"), await catState("notlearned"), await ctl(), await expanded("notlearned")],
+    [["Copper Mace", "Copper Sword", "Bronze Axe", "Iron Buckle"], "true", "true", "Copy 4 IDs", "true"]);
+  await catBoxClick("notlearned");
+  eq("unticking the Not learned box unticks all its rows only", [await ticked(), await catState("u:1"), await catState("notlearned"), await ctl()], [["Copper Mace"], "false", "false", "Copy 1 ID"]);
+  await ev(`document.querySelector('${catBoxSel("3")}').focus()`);
+  await key(" ", "Space", 32, " ");
+  eq("space on a focused category box ticks its rows and does not fold it", [await catState("3"), await expanded("3"), await ctl()], ["true", "true", "Copy 2 IDs"]);
+  await key("Enter", "Enter", 13, "\r");
+  const enterOff = [await catState("3"), await expanded("3"), await ctl()];
+  await key("Enter", "Enter", 13, "\r");
+  eq("enter on a focused category box toggles its rows and does not fold it", [enterOff, await catState("3"), await expanded("3"), await ctl()],
+    [["false", "true", "Copy 1 ID"], "true", "true", "Copy 2 IDs"]);
+  await key("ArrowDown", "ArrowDown", 40);
+  await key("Home", "Home", 36);
+  await ev(`document.getElementById('listallbox').focus()`);
+  await key("End", "End", 35);
+  await key("ArrowUp", "ArrowUp", 38);
+  eq("arrow keys, Home and End on a category box or the All box do not move the selection", [await selectedRows(), await ctl()], [["Copper Mace"], "Copy 2 IDs"]);
+  await catBoxClick("3");
+  await catBoxClick("1");
+  eq("unticking the last tick through a category box hides all boxes", [await boxesShown(), await allState(), await ctl(), await detBox()], [false, null, null, false]);
+  await click('.cathead[data-cat="1"]');
+  eq("a click on the header itself still folds it", await expanded("1"), "false");
+  await click('.cathead[data-cat="1"]');
+  // Search across all professions: All covers the rows of every profession group
+  if (!(await box())) await toggleScope();
+  await click("#detail .idsel");
+  await setSearch("e");
+  const allGroups = await groups();
+  await click("#listallbox");
+  const everyRow = await names();
+  eq("search across all professions: All ticks the rows of every group",
+    [allGroups.length > 1, await allState(), (await ticked()).sort(), await ctl()], [true, "checked", [...everyRow].sort(), "Copy " + everyRow.length + " IDs"]);
+  await click("#listallbox");
+  eq("unticking All in that search unticks the rows of every group", [await boxesShown(), await allState(), await ctl()], [false, null, null]);
+  await setSearch("");
   await ev(`localStorage.clear()`);
   await loadCat("/order.html");
   eq("known by: oldest save first, equal times by name, missing savedAt last (against name order)",

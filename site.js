@@ -635,6 +635,23 @@ function rowSeen(row) {
 
 function buildRow(item, idx) {
   const row = el("button", item.rec.unknown ? "recipe unknown" : "recipe");
+  // A span, not an input: a checkbox inside a button is invalid HTML. It only
+  // shows while something is ticked and its click must not select the row or open the detail.
+  const id = String(item.rec.id);
+  // aria-hidden: the tick state is aria-checked on the row (an option has
+  // presentational children, so a role on the box would be ignored).
+  const box = el("span", "rsel");
+  box.setAttribute("aria-hidden", "true");
+  box.dataset.id = id;
+  // No focus change on a press: the row must keep the focus, or the arrow keys
+  // would continue from a row that is not the selected one.
+  box.addEventListener("mousedown", (e) => e.preventDefault());
+  box.addEventListener("pointerdown", (e) => e.preventDefault());
+  box.addEventListener("click", (e) => {
+    e.stopPropagation();
+    toggleTick(id);
+  });
+  row.appendChild(box);
   row.appendChild(iconFrame("", "small"));
   row.appendChild(el("span", "rname", item.rec.name + (item.rec.r.outputQty > 1 ? " x" + item.rec.r.outputQty : "")));
   row.type = "button";
@@ -693,22 +710,121 @@ function whPageLink(ref) {
   return a;
 }
 
-// "ID <id>" with a button that copies the ID (for /mng guild add).
-function idLine(id) {
-  const line = el("div", "dim idline", "ID " + id);
-  const btn = el("button", "idcopy", "Copy");
-  btn.type = "button";
+// Ticks: the user ticks recipes (the box in the detail ID line, or the row
+// boxes that show while something is ticked) and copies their IDs. The
+// selection (recipe IDs in tick order) lives only in memory, it is not saved.
+const selection = new Set();
+let shownIds = []; // IDs of the rows the list shows, folded categories too
+
+const copyLabel = () => "Copy " + selection.size + (selection.size === 1 ? " ID" : " IDs");
+
+// Writes text to the clipboard and shows "Copied" or "Copy failed" on the button
+// for a moment, then its normal label (a function: the label can change meanwhile).
+function copyWithFeedback(btn, text, label) {
   let timer = 0;
   btn.addEventListener("click", async () => {
     let msg = "Copied";
     try {
-      await navigator.clipboard.writeText(String(id));
+      await navigator.clipboard.writeText(text());
     } catch (e) { msg = "Copy failed"; }
     btn.textContent = msg;
     clearTimeout(timer);
-    timer = setTimeout(() => { btn.textContent = "Copy"; }, 1500);
+    timer = setTimeout(() => { btn.textContent = label(); }, 1500);
   });
+}
+
+function toggleTick(id) {
+  if (!selection.delete(id)) selection.add(id);
+  updateSelection();
+}
+
+// Brings the list boxes, the rows' aria-checked and the detail controls in line
+// with the selection. The row boxes show only while something is ticked.
+function updateSelection() {
+  const any = selection.size > 0;
+  $("listbox").classList.toggle("hasticks", any);
+  for (const row of $("listbox").querySelectorAll(".recipe")) {
+    if (any) row.setAttribute("aria-checked", selection.has(row.querySelector(".rsel").dataset.id) ? "true" : "false");
+    else row.removeAttribute("aria-checked");
+  }
+  const tick = document.querySelector("#detail .idsel");
+  if (tick) tick.checked = selection.has(tick.dataset.id);
+  const copy = document.querySelector("#detail .selcopy");
+  if (copy) {
+    copy.hidden = !any;
+    copy.textContent = copyLabel();
+  }
+  // The tri-state boxes: "All" (the rows the list shows) and the category headers.
+  const all = $("listallbox");
+  const n = shownIds.filter((id) => selection.has(id)).length;
+  $("listall").hidden = !any || !shownIds.length;
+  all.checked = n > 0 && n === shownIds.length;
+  all.indeterminate = n > 0 && n < shownIds.length;
+  for (const b of $("listbox").querySelectorAll(".cattick")) {
+    const k = b._ids.filter((id) => selection.has(id)).length;
+    b.setAttribute("aria-checked", k === 0 ? "false" : k === b._ids.length ? "true" : "mixed");
+  }
+}
+
+// Ticks all of ids, or unticks them when all are ticked already. New ticks
+// go in the tick order in the order of ids.
+function toggleIds(ids) {
+  if (ids.every((id) => selection.has(id))) for (const id of ids) selection.delete(id);
+  else for (const id of ids) selection.add(id);
+  updateSelection();
+}
+
+// The box of a category header (all the rows under it, folded ones too). A span
+// with role="checkbox" that stands beside the header button, not inside it (a
+// button cannot hold a control). Its click does not reach the button.
+function catBox(id, name, ids) {
+  const box = el("span", "cattick");
+  box.dataset.cat = id;
+  box.setAttribute("role", "checkbox");
+  box.setAttribute("aria-label", "Tick all in " + name);
+  box.tabIndex = 0;
+  box._ids = ids;
+  box.addEventListener("mousedown", (e) => e.preventDefault());
+  box.addEventListener("pointerdown", (e) => e.preventDefault());
+  box.addEventListener("click", (e) => {
+    e.stopPropagation();
+    toggleIds(ids);
+  });
+  box.addEventListener("keydown", (e) => {
+    if (e.key !== " " && e.key !== "Enter") return;
+    e.preventDefault();
+    e.stopPropagation();
+    toggleIds(ids);
+  });
+  return box;
+}
+
+// The button that copies the IDs of all ticked recipes. It is hidden while
+// nothing is ticked.
+function copyButton() {
+  const copy = el("button", "idcopy selcopy", copyLabel());
+  copy.type = "button";
+  copy.hidden = selection.size === 0;
+  copyWithFeedback(copy, () => [...selection].join(" "), copyLabel);
+  return copy;
+}
+
+// "ID <id>" with a button that copies the ID (for /mng guild add), the box that
+// ticks this recipe and the copy button for the ticked recipes.
+function idLine(id) {
+  const line = el("div", "dim idline", "ID " + id);
+  const btn = el("button", "idcopy", "Copy");
+  btn.type = "button";
+  copyWithFeedback(btn, () => String(id), () => "Copy");
   line.appendChild(btn);
+  const tick = el("input", "idsel");
+  tick.type = "checkbox";
+  tick.dataset.id = String(id);
+  tick.checked = selection.has(String(id));
+  tick.setAttribute("aria-label", "Tick this recipe to copy its ID");
+  tick.addEventListener("change", () => toggleTick(tick.dataset.id));
+  line.appendChild(tick);
+  line.appendChild(copyButton());
   return line;
 }
 
@@ -784,6 +900,12 @@ function renderDetail() {
   const alive = () => token === detailToken;
   const item = visible[selected];
   if (!item) {
+    // Ticked recipes stay: the user can still copy them.
+    if (selection.size > 0) {
+      const line = el("div", "dim idline");
+      line.appendChild(copyButton());
+      box.appendChild(line);
+    }
     box.appendChild(el("div", "empty", "No recipe selected"));
     return;
   }
@@ -942,6 +1064,8 @@ function renderList(keep) {
   }, { root: list });
   box.textContent = "";
   visible = [];
+  shownIds = [];
+  const idsOf = (recs) => recs.map((r) => String(r.id));
   let matched = 0; // rows that match before folds hide any
   if (query.trim() && searchAll) {
     const pq = parseQuery(query);
@@ -955,6 +1079,7 @@ function renderList(keep) {
       group.setAttribute("aria-labelledby", h.id);
       group.appendChild(h);
       matched += recs.length;
+      shownIds.push(...idsOf(recs));
       addRows(group, recs, p.id);
       box.appendChild(group);
     }
@@ -969,13 +1094,17 @@ function renderList(keep) {
     if (!sections) {
       const recs = only(recipesOf(currentTab));
       matched = recs.length;
+      shownIds.push(...idsOf(recs));
       addRows(box, recs, currentTab);
     } else {
-      for (const s of [...sections.known, ...sections.notLearned]) matched += s.recs.length;
+      for (const s of [...sections.known, ...sections.notLearned]) {
+        matched += s.recs.length;
+        shownIds.push(...idsOf(s.recs));
+      }
       const collapsed = loadCollapsed(currentTab);
       // A foldable group: header button (id = stored id) and, when open, `fill`
       // puts the content in a div of class `rowsClass`.
-      const addGroup = (parent, id, name, count, cls, rowsClass, fill) => {
+      const addGroup = (parent, id, name, ids, cls, rowsClass, fill) => {
         const open = !collapsed.has(id);
         const group = el("div", "rgroup");
         group.setAttribute("role", "group");
@@ -984,10 +1113,13 @@ function renderList(keep) {
         head.dataset.cat = id;
         head.id = "head-" + id;
         head.setAttribute("aria-expanded", open ? "true" : "false");
-        head.append(el("span", "arrow", "\u25BE"), el("span", "catname", name), el("span", "catcount", String(count)));
+        head.append(el("span", "arrow", "\u25BE"), el("span", "catname", name), el("span", "catcount", String(ids.length)));
         head.addEventListener("click", () => toggleCat(id));
+        // The line holds the box and the button: the borders and the background are the line's.
+        const line = el("div", "catline" + (cls.includes("sechead") ? " linesec" : cls.includes("sub") ? " linesub" : ""));
+        line.append(catBox(id, name, ids), head);
         group.setAttribute("aria-labelledby", head.id);
-        group.appendChild(head);
+        group.appendChild(line);
         if (open) {
           const rows = el("div", rowsClass);
           fill(rows);
@@ -996,13 +1128,13 @@ function renderList(keep) {
         parent.appendChild(group);
       };
       for (const s of sections.known) {
-        addGroup(box, s.id, s.name, s.recs.length, "cathead", "catrows", (rows) => addRows(rows, s.recs, currentTab));
+        addGroup(box, s.id, s.name, idsOf(s.recs), "cathead", "catrows", (rows) => addRows(rows, s.recs, currentTab));
       }
       if (sections.notLearned.length) {
-        const total = sections.notLearned.reduce((n, s) => n + s.recs.length, 0);
-        addGroup(box, NOT_LEARNED, "Not learned", total, "cathead sechead", "secrows", (rows) => {
+        const nlIds = sections.notLearned.flatMap((s) => idsOf(s.recs));
+        addGroup(box, NOT_LEARNED, "Not learned", nlIds, "cathead sechead", "secrows", (rows) => {
           for (const s of sections.notLearned) {
-            addGroup(rows, s.id, s.name, s.recs.length, "cathead sub", "catrows sub", (r) => addRows(r, s.recs, currentTab));
+            addGroup(rows, s.id, s.name, idsOf(s.recs), "cathead sub", "catrows sub", (r) => addRows(r, s.recs, currentTab));
           }
         });
       }
@@ -1016,6 +1148,8 @@ function renderList(keep) {
   box.hidden = !box.children.length;
   $("status").textContent = (matched ? visible.length + " recipes" : query.trim() ? "No matches" : "0 recipes") + (recipesFailed ? " (recipe list not loaded)" : "");
   list.scrollTop = before ? before.top : 0;
+  shownIds = [...new Set(shownIds)];
+  updateSelection();
   const at = before && before.sel ? visible.findIndex((v) => v.prof === before.sel.prof && v.rec.id === before.sel.rec.id) : -1;
   select(at >= 0 ? at : visible.length ? 0 : -1);
 }
@@ -1259,8 +1393,32 @@ async function init() {
     query = e.target.value;
     render();
   });
+  // Space on a row ticks it while the list boxes show. Not on keydown only: a button clicks on
+  // the keyup of Space, which would select and open the row. The keydown may untick the last
+  // tick, so the keyup goes by the flag, not by the selection. A keyup that never reaches the
+  // list (focus moved away) must not leave the flag set: each new Space press and a focus
+  // change reset it.
+  let spaceTicked = false;
+  $("list").addEventListener("focusout", () => { spaceTicked = false; });
+  $("list").addEventListener("keydown", (e) => {
+    const row = e.target.closest?.(".recipe");
+    if (e.key === " " && !e.repeat) spaceTicked = false;
+    if (e.key === " " && selection.size > 0 && row) {
+      e.preventDefault();
+      spaceTicked = true;
+      if (e.repeat) return;
+      toggleTick(row.querySelector(".rsel").dataset.id);
+    }
+  });
+  $("list").addEventListener("keyup", (e) => {
+    if (e.key !== " " || !spaceTicked) return;
+    spaceTicked = false;
+    e.preventDefault();
+  });
+  $("listallbox").addEventListener("change", () => toggleIds(shownIds));
   $("list").addEventListener("keydown", (e) => {
     if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key)) return;
+    if (e.target.closest?.("#listallbox, .cattick")) return; // their own keys: not the row navigation
     e.preventDefault();
     if (!visible.length) return;
     const last = visible.length - 1;
