@@ -1,13 +1,18 @@
 // Builds one static share page per recipe (r/<spellID>/index.html) with
 // Open Graph tags, so a pasted link shows the recipe and who knows it.
 // Run: node tools/build-pages.mjs <outDir>
-// Reads the data and recipe gists through the GitHub API. No dependencies.
+// Reads the data and recipe gists from their raw URLs (the same as the site). No dependencies.
 import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
-const DATA_GIST = "c803392e2c8feab58116865da0876b73";
-const RECIPE_GIST = "a229a76ded57b22ddd1de07ac980ec3b";
+// The raw URLs of index.html (data-url, recipes-url). GitHub caches them for up
+// to 5 minutes. The gist API has no cache but refuses the Actions token and
+// rate limits anonymous reads from the shared runner IPs.
+const RAW = "https://gist.githubusercontent.com/Librv/";
+const DATA_URL = RAW + "c803392e2c8feab58116865da0876b73/raw/data.json";
+const RECIPES_URL = RAW + "a229a76ded57b22ddd1de07ac980ec3b/raw/recipes.json";
+const TOOLTIPS_URL = RAW + "a229a76ded57b22ddd1de07ac980ec3b/raw/tooltips.json";
 const SITE_NAME = "Menagerie: Guild recipes";
 const MAX_TITLE_BYTES = 70;
 const MAX_DESC_BYTES = 350;
@@ -145,40 +150,23 @@ export function buildPages({ data, recipes, tooltips }) {
   return pages;
 }
 
-// Anonymous API reads share a 60/h limit per IP, and runner IPs are shared, so
-// the Action passes its token. The token goes to api.github.com only, never to
-// the raw_url host.
-async function getGist(fetchFn, id, token) {
-  const headers = { Accept: "application/vnd.github+json", "User-Agent": "menagerie-build-pages" };
-  const get = async (url, extra = {}) => {
-    const res = await fetchFn(url, { headers: { ...headers, ...extra } });
-    if (!res.ok) {
-      const body = await res.text().catch(() => "");
-      throw new Error(`${url}: HTTP ${res.status} ${body.slice(0, 200)}`.trim());
-    }
-    return res;
-  };
-  const auth = token ? { Authorization: "Bearer " + token } : {};
-  return { get, gist: await (await get("https://api.github.com/gists/" + id, auth)).json() };
-}
-
-async function gistFile({ get, gist }, name) {
-  const f = gist.files && gist.files[name];
-  if (!f) throw new Error(name + " is missing from the gist");
-  if (!f.truncated) return JSON.parse(f.content);
-  return JSON.parse(await (await get(f.raw_url)).text());
+async function getJson(fetchFn, url) {
+  const res = await fetchFn(url, { headers: { "User-Agent": "menagerie-build-pages" } });
+  if (!res.ok) {
+    const body = await res.text().catch(() => "");
+    throw new Error(`${url}: HTTP ${res.status} ${body.slice(0, 200)}`.trim());
+  }
+  return JSON.parse(await res.text());
 }
 
 // Loads the sources; data.json and recipes.json failures throw, tooltips only warn.
-export async function loadSources(fetchFn, token) {
-  const dataGist = await getGist(fetchFn, DATA_GIST, token);
-  const recipeGist = await getGist(fetchFn, RECIPE_GIST, token);
-  const data = await gistFile(dataGist, "data.json");
-  const recipes = await gistFile(recipeGist, "recipes.json");
+export async function loadSources(fetchFn) {
+  const data = await getJson(fetchFn, DATA_URL);
+  const recipes = await getJson(fetchFn, RECIPES_URL);
   if (!isObj(recipes.recipes)) throw new Error("recipes.json has no recipes object");
   let tooltips = null;
   try {
-    tooltips = await gistFile(recipeGist, "tooltips.json");
+    tooltips = await getJson(fetchFn, TOOLTIPS_URL);
     // The two files are written in two steps: a build mismatch means a stale pair.
     if (tooltips.build !== recipes.build) {
       console.warn("warning: tooltips.json build differs from recipes.json, ignoring tooltips");
@@ -197,7 +185,7 @@ async function main(outDir) {
   }
   let sources;
   try {
-    sources = await loadSources(fetch, process.env.GITHUB_TOKEN);
+    sources = await loadSources(fetch);
   } catch (e) {
     console.error("error: cannot load the gists: " + e.message);
     process.exit(1);

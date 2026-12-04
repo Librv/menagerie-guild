@@ -94,27 +94,17 @@ assert.equal(ctl, "Known by:\nAB");
 // Only numeric keys get a page.
 assert.deepEqual([...build().keys()].sort(), [10, 11, 12, 13, 14].map((i) => `r/${i}/index.html`));
 
-// Loading the gists with a fake fetch.
-const gistOf = (files) => ({ files });
-function fakeFetch({ dataStatus = 200, tooltipsBuild = 1, seen = [] } = {}) {
-  const resp = (status, body) => ({
-    ok: status === 200, status, json: async () => body,
-    text: async () => (typeof body === "string" ? body : JSON.stringify(body)),
-  });
-  const big = JSON.stringify({ recipes: { 10: { name: "Raw" } }, build: 1 });
-  return async (url, opts) => {
-    seen.push([url, opts.headers.Authorization]);
-    if (url.endsWith("/c803392e2c8feab58116865da0876b73")) {
-      return resp(dataStatus, gistOf({ "data.json": { content: JSON.stringify({ members: {} }) } }));
-    }
-    if (url.endsWith("/a229a76ded57b22ddd1de07ac980ec3b")) {
-      return resp(200, gistOf({
-        "recipes.json": { truncated: true, raw_url: "https://raw/recipes" },
-        "tooltips.json": { content: JSON.stringify({ build: tooltipsBuild, items: {} }) },
-      }));
-    }
-    if (url === "https://raw/recipes") return resp(200, big);
-    return resp(404, "");
+// Loading the gists from their raw URLs with a fake fetch.
+function fakeFetch({ dataStatus = 200, tooltipsBuild = 1 } = {}) {
+  const resp = (status, body) => ({ ok: status === 200, status, text: async () => JSON.stringify(body) });
+  const files = {
+    "c803392e2c8feab58116865da0876b73/raw/data.json": [dataStatus, { members: {} }],
+    "a229a76ded57b22ddd1de07ac980ec3b/raw/recipes.json": [200, { recipes: { 10: { name: "Raw" } }, build: 1 }],
+    "a229a76ded57b22ddd1de07ac980ec3b/raw/tooltips.json": [200, { build: tooltipsBuild, items: {} }],
+  };
+  return async (url) => {
+    const f = files[url.replace("https://gist.githubusercontent.com/Librv/", "")];
+    return f ? resp(...f) : resp(404, "");
   };
 }
 const warn = console.warn;
@@ -130,12 +120,5 @@ try {
   console.warn = warn;
 }
 await assert.rejects(loadSources(fakeFetch({ dataStatus: 500 })), /HTTP 500/);
-// The token goes to the API only, never to the raw_url host.
-{
-  const seen = [];
-  await loadSources(fakeFetch({ seen }), "tok");
-  for (const [url, auth] of seen) assert.equal(auth, url.startsWith("https://api.github.com/") ? "Bearer tok" : undefined, url);
-  assert.ok(seen.some(([url]) => url === "https://raw/recipes"));
-}
 
 console.log("build_pages_test: ok");
