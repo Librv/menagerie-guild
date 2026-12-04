@@ -412,9 +412,44 @@ function recipeInfo(id) {
   return { id, name: "Recipe " + id, r: {}, noData: true };
 }
 
-function itemName(id) {
+function hasItemName(id) {
   const it = data.items[id];
-  return it && it.name ? it.name : "Item " + id;
+  return Boolean(it && it.name);
+}
+
+function itemName(id) {
+  return hasItemName(id) ? data.items[id].name : "Item " + id;
+}
+
+// Item name from the loaded Wowhead tooltip (its first line), or null.
+function whName(id) {
+  const t = wtipOf(id);
+  return t && t.lines[0] && t.lines[0].segs.length ? t.lines[0].segs.map((x) => x.t).join("") : null;
+}
+
+// The "Requires: A, B" line of the detail pane, from recipes.json: the station
+// and tool names (requires), then the exact tool items (requiresItems). An item
+// that data.json does not name gets its Wowhead name when the tooltip loads.
+// Null when the recipe has none. The file is untrusted: bad entries are left out.
+function requiresLine(id, alive) {
+  const d = dbRecipe(id);
+  if (!d) return null;
+  const names = (Array.isArray(d.requires) ? d.requires : []).filter((s) => typeof s === "string" && s);
+  const items = (Array.isArray(d.requiresItems) ? d.requiresItems : []).filter(validId);
+  if (!names.length && !items.length) return null;
+  const parts = names.concat(items.map(itemName));
+  const line = el("div", "requires", "Requires: " + parts.join(", "));
+  items.forEach((iid, i) => {
+    if (hasItemName(iid)) return;
+    // Not urgent: the reagents of the pane come first.
+    withItem(iid, false, alive, () => {
+      const wn = whName(iid);
+      if (!wn) return;
+      parts[names.length + i] = wn;
+      line.textContent = "Requires: " + parts.join(", ");
+    });
+  });
+  return line;
 }
 
 // Quality (0 Poor .. 8 as the addon exports it) of the addon item as a class
@@ -939,6 +974,8 @@ function renderDetail() {
     const wb = wowheadTipBox(wt);
     if (fallback) fallback.replaceWith(wb); else itemRow.appendChild(wb);
   });
+  const req = requiresLine(rec.id, alive);
+  if (req) box.appendChild(req);
   box.appendChild(el("h3", "section", "Reagents:"));
   if (rec.noData) {
     box.appendChild(el("div", "dim", "No recipe data"));
@@ -968,8 +1005,8 @@ function renderDetail() {
         withItem(iid, true, alive, (e) => {
           showIcon(frame, e, "medium");
           // A recipe from recipes.json has reagents that data.json may not name: Wowhead does.
-          const t = (rec.unknown || rec.fromDb) && !(data.items[iid] && data.items[iid].name) ? wtipOf(iid) : null;
-          if (t && t.lines[0] && t.lines[0].segs.length) text.textContent = n + "x " + t.lines[0].segs.map((x) => x.t).join("");
+          const wn = (rec.unknown || rec.fromDb) && !hasItemName(iid) ? whName(iid) : null;
+          if (wn) text.textContent = n + "x " + wn;
         });
       }
     }

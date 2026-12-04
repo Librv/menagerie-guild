@@ -343,6 +343,7 @@ async function main() {
     await ev(`[...document.querySelectorAll('#detail .known')].map(e => [e.children[0].textContent, e.children[1].textContent])`),
     [["Ana", "14/10 17:46"], ["Ana Example", "22/11 21:32"]]);
   check("no incomplete note on complete recipe", !shirt.includes("unknown"), shirt);
+  eq("no recipes.json on the page: no Requires line", await ev(`document.querySelectorAll('#detail .requires').length`), 0);
   await selectRow("Brown Linen Robe");
   const robe = await detailText();
   check("two reagents with names", robe.includes("3x Bolt of Linen Cloth") && robe.includes("1x Coarse Thread"), robe);
@@ -514,7 +515,7 @@ async function main() {
   check("1280x800: search left of share box, same row", wide.sr <= wide.hl && wide.ht < wide.sb, wide);
   check("1280x800: search field top lines up with the share line, checkbox above it, tabs below", Math.abs(wide.st - wide.slt) <= 2 && wide.lab2 <= wide.st && wide.sb <= wide.tabt, wide);
   const footerText = () => ev(`document.getElementById('footer').innerText`);
-  eq("footer (no recipes.json on the page): the data.json build, then the site version", await footerText(), "WoW Forever 1.60.1.71139 · 1.9.0");
+  eq("footer (no recipes.json on the page): the data.json build, then the site version", await footerText(), "WoW Forever 1.60.1.71139 · 1.10.0");
   const foot = await ev(`(() => { const p = document.getElementById('panes').getBoundingClientRect(), f = document.getElementById('footer').getBoundingClientRect(); return {above: f.top - p.bottom, below: innerHeight - f.bottom}; })()`);
   check("1280x800: footer under the panes, the same space below it as above it", foot.above > 0 && Math.abs(foot.above - foot.below) <= 1, foot);
   const metrics =(width, height, mobile) => S("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile });
@@ -904,6 +905,11 @@ async function main() {
   await selectRow("Copper Sword");
   await waitFor(`document.getElementById('detail').innerText.includes('1x L')`, "reagent names from Wowhead");
   const sword = await detailText();
+  // Requires: station and tool names, then the tool items: 2840 named by Wowhead, 2320 by data.json, 5956 unknown (404).
+  await waitFor(`document.querySelector('#detail .requires')?.textContent.includes('Copper Ingot')`, "requires item name from Wowhead");
+  eq("not learned recipe: Requires line with names, then item names (data.json, Wowhead, 'Item <id>'), just above Reagents",
+    await ev(`(() => { const r = document.querySelector('#detail .requires'); return [document.querySelectorAll('#detail .requires').length, r.textContent, r.nextElementSibling.textContent]; })()`),
+    [1, "Requires: Anvil, Blacksmith Hammer, Copper Ingot, Coarse Thread, Item 5956", "Reagents:"]);
   // A not learned name keeps its quality color, dimmed (filter and opacity), with the site's own
   // quality class and under the live Wowhead stylesheet (universal.css, ".q3 { color: #0070dd !important }").
   const rareNotLearned = await ev(`(() => {
@@ -935,6 +941,12 @@ async function main() {
   check("unknown recipe reagent name from data.json wins over Wowhead", (await detailText()).includes("3x Bolt of Linen Cloth"), await detailText());
   await selectRow("Brown Linen Shirt");
   eq("known recipe still shows members from data.json", await knownRows(), [["Ana", "14/10 17:46"], ["Ana Example", "22/11 21:32"]]);
+  const reqOf = () => ev(`[...document.querySelectorAll('#detail .requires')].map(e => [e.textContent, e.children.length])`);
+  eq("known recipe: Requires line from recipes.json, markup shown literally, bad entries (5, null, \"\", \"x\", 0) left out of the good ones", await reqOf(), [["Requires: <b>Needle</b>, Coarse Thread", 0]]);
+  await selectRow("Brown Linen Robe");
+  eq("recipe without requires keys: no Requires line", await reqOf(), []);
+  await selectRow("Bolt of Linen Cloth x2");
+  eq("requires keys with only bad values (a string, a string id, 0, a negative id): no Requires line", await reqOf(), []);
 
   // Folds: remembered per profession. The known "Weapons" and the "Weapons" inside Not learned fold independently.
   await clickTab("Blacksmithing");
@@ -1390,17 +1402,17 @@ async function main() {
     await waitFor(`document.querySelectorAll('#list .recipe').length > 0`, "list on " + page);
     return [await footerText(), await ev(`[document.querySelectorAll('#footer *').length, typeof window.__xss]`)];
   };
-  eq("footer: both builds when both files have one", await footerOf("/cat.html"), ["WoW Forever 1.60.1.71139 · Recipes 1.60.1.71139 · 1.9.0", [2, "undefined"]]);
+  eq("footer: both builds when both files have one", await footerOf("/cat.html"), ["WoW Forever 1.60.1.71139 · Recipes 1.60.1.71139 · 1.10.0", [2, "undefined"]]);
   await metrics(375, 740, true);
   await sleep(100);
   const wrap = await ev(`(() => { const f = document.getElementById('footer').getBoundingClientRect(); return {fb: f.bottom, ih: innerHeight, sh: document.documentElement.scrollHeight, sw: document.documentElement.scrollWidth, iw: innerWidth}; })()`);
   check("375x740: footer with both builds: no page scroll, no horizontal overflow, inside the viewport", wrap.sh <= wrap.ih && wrap.sw <= wrap.iw && wrap.fb <= wrap.ih, wrap);
   await metrics(1280, 800, false);
   await sleep(100);
-  eq("footer: data.json without a build leaves out that part", await footerOf("/footnodata.html"), ["Recipes 1.60.1.71140 · 1.9.0", [2, "undefined"]]);
-  eq("footer: odd builds (markup, a number) are left out, nothing injected", await footerOf("/footodd.html"), ["1.9.0", [2, "undefined"]]);
+  eq("footer: data.json without a build leaves out that part", await footerOf("/footnodata.html"), ["Recipes 1.60.1.71140 · 1.10.0", [2, "undefined"]]);
+  eq("footer: odd builds (markup, a number) are left out, nothing injected", await footerOf("/footodd.html"), ["1.10.0", [2, "undefined"]]);
   const errsFoot = consoleErrors.length;
-  eq("footer: recipes.json failed leaves out the Recipes part", await footerOf("/catfail.html"), ["WoW Forever 1.60.1.71139 · 1.9.0", [2, "undefined"]]);
+  eq("footer: recipes.json failed leaves out the Recipes part", await footerOf("/catfail.html"), ["WoW Forever 1.60.1.71139 · 1.10.0", [2, "undefined"]]);
   eq("no other console errors from the footer pages", consoleErrors.splice(errsFoot).filter((e) => !expected404(e)), []);
 
   // Malformed data.json: the error line shows, not a blank page

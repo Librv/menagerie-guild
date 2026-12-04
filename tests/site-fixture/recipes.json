@@ -16,13 +16,13 @@
     ]}
   },
   "recipes": {
-    "2385": {"name": "Brown Linen Shirt", "categories": [10], "output": 2576, "outputQty": 1, "reagents": [[2996, 2]], "desc": "Brown Linen Shirt\nBinds when equipped\nUse: Increases your Agility by 20."},
+    "2385": {"name": "Brown Linen Shirt", "categories": [10], "output": 2576, "outputQty": 1, "reagents": [[2996, 2]], "requires": ["<b>Needle</b>", 5, null, ""], "requiresItems": [2320, "x", 0], "desc": "Brown Linen Shirt\nBinds when equipped\nUse: Increases your Agility by 20."},
     "2663": {"name": "Copper Bracers", "categories": [3], "output": 2851, "outputQty": 1, "reagents": [[2840, 6]], "desc": "Copper Bracers\nBinds when equipped"},
-    "2963": {"name": "Bolt of Linen Cloth", "categories": [10], "output": 2996, "outputQty": 2, "reagents": [[2589, 2]]},
+    "2963": {"name": "Bolt of Linen Cloth", "categories": [10], "output": 2996, "outputQty": 2, "reagents": [[2589, 2]], "requires": "Anvil", "requiresItems": ["2840", 0, -3]},
     "3319": {"name": "Copper Mace", "categories": [1], "output": 7000, "outputQty": 1, "reagents": []},
     "2664": {"name": "Iron Buckle", "categories": [3], "output": 2851, "outputQty": 1, "reagents": []},
     "3321": {"name": "Bronze Axe", "categories": [1], "output": 9501, "outputQty": 1, "reagents": [], "desc": "Grants +5 Agility."},
-    "3320": {"name": "Copper Sword", "categories": [1], "output": 9501, "outputQty": 1, "reagents": [[2840, 4], [9500, 1]]},
+    "3320": {"name": "Copper Sword", "categories": [1], "output": 9501, "outputQty": 1, "reagents": [[2840, 4], [9500, 1]], "requires": ["Anvil", "Blacksmith Hammer"], "requiresItems": [2840, 2320, 5956]},
     "4000": {"name": "Deadly Poison", "categories": [40], "output": 2892, "outputQty": 1, "reagents": []},
     "7623": {"name": "Brown Linen Robe", "categories": [10], "output": 6238, "outputQty": 1, "reagents": [[2996, 3], [2320, 1]], "desc": "Brown Linen Robe\nA <b>bold</b> robe"},
     "8000": {"name": "Dual Thing", "categories": [2], "output": 8001, "outputQty": 1, "reagents": []},
