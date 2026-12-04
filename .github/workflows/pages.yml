@@ -29,6 +29,8 @@ jobs:
           cp index.html site.js site.css _site/
       - name: Build the share pages
         run: node tools/build-pages.mjs _site
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - uses: actions/upload-pages-artifact@v5
         with:
           path: _site

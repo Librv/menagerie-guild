@@ -145,15 +145,21 @@ export function buildPages({ data, recipes, tooltips }) {
   return pages;
 }
 
-// The gist API is read anonymously: 4 requests a build, far below the limit.
-async function getGist(fetchFn, id) {
+// Anonymous API reads share a 60/h limit per IP, and runner IPs are shared, so
+// the Action passes its token. The token goes to api.github.com only, never to
+// the raw_url host.
+async function getGist(fetchFn, id, token) {
   const headers = { Accept: "application/vnd.github+json", "User-Agent": "menagerie-build-pages" };
-  const get = async (url) => {
-    const res = await fetchFn(url, { headers });
-    if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
+  const get = async (url, extra = {}) => {
+    const res = await fetchFn(url, { headers: { ...headers, ...extra } });
+    if (!res.ok) {
+      const body = await res.text().catch(() => "");
+      throw new Error(`${url}: HTTP ${res.status} ${body.slice(0, 200)}`.trim());
+    }
     return res;
   };
-  return { get, gist: await (await get("https://api.github.com/gists/" + id)).json() };
+  const auth = token ? { Authorization: "Bearer " + token } : {};
+  return { get, gist: await (await get("https://api.github.com/gists/" + id, auth)).json() };
 }
 
 async function gistFile({ get, gist }, name) {
@@ -164,9 +170,9 @@ async function gistFile({ get, gist }, name) {
 }
 
 // Loads the sources; data.json and recipes.json failures throw, tooltips only warn.
-export async function loadSources(fetchFn) {
-  const dataGist = await getGist(fetchFn, DATA_GIST);
-  const recipeGist = await getGist(fetchFn, RECIPE_GIST);
+export async function loadSources(fetchFn, token) {
+  const dataGist = await getGist(fetchFn, DATA_GIST, token);
+  const recipeGist = await getGist(fetchFn, RECIPE_GIST, token);
   const data = await gistFile(dataGist, "data.json");
   const recipes = await gistFile(recipeGist, "recipes.json");
   if (!isObj(recipes.recipes)) throw new Error("recipes.json has no recipes object");
@@ -191,7 +197,7 @@ async function main(outDir) {
   }
   let sources;
   try {
-    sources = await loadSources(fetch);
+    sources = await loadSources(fetch, process.env.GITHUB_TOKEN);
   } catch (e) {
     console.error("error: cannot load the gists: " + e.message);
     process.exit(1);

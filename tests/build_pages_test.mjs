@@ -96,10 +96,14 @@ assert.deepEqual([...build().keys()].sort(), [10, 11, 12, 13, 14].map((i) => `r/
 
 // Loading the gists with a fake fetch.
 const gistOf = (files) => ({ files });
-function fakeFetch({ dataStatus = 200, tooltipsBuild = 1 } = {}) {
-  const resp = (status, body) => ({ ok: status === 200, status, json: async () => body, text: async () => body });
+function fakeFetch({ dataStatus = 200, tooltipsBuild = 1, seen = [] } = {}) {
+  const resp = (status, body) => ({
+    ok: status === 200, status, json: async () => body,
+    text: async () => (typeof body === "string" ? body : JSON.stringify(body)),
+  });
   const big = JSON.stringify({ recipes: { 10: { name: "Raw" } }, build: 1 });
-  return async (url) => {
+  return async (url, opts) => {
+    seen.push([url, opts.headers.Authorization]);
     if (url.endsWith("/c803392e2c8feab58116865da0876b73")) {
       return resp(dataStatus, gistOf({ "data.json": { content: JSON.stringify({ members: {} }) } }));
     }
@@ -126,5 +130,12 @@ try {
   console.warn = warn;
 }
 await assert.rejects(loadSources(fakeFetch({ dataStatus: 500 })), /HTTP 500/);
+// The token goes to the API only, never to the raw_url host.
+{
+  const seen = [];
+  await loadSources(fakeFetch({ seen }), "tok");
+  for (const [url, auth] of seen) assert.equal(auth, url.startsWith("https://api.github.com/") ? "Bearer tok" : undefined, url);
+  assert.ok(seen.some(([url]) => url === "https://raw/recipes"));
+}
 
 console.log("build_pages_test: ok");
