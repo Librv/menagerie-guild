@@ -407,7 +407,7 @@ const descOf = (d) => (typeof d.desc === "string" ? d.desc : "");
 function recipeInfo(id) {
   const r = data.recipes[id];
   const d = dbRecipe(id);
-  if (r) return { id, name: r.name || (d && d.name) || "Recipe " + id, r };
+  if (r) return { id, name: r.name || (d && d.name) || "Recipe " + id, r, desc: d ? descOf(d) : "" };
   if (d) return { id, name: d.name, r: recipeFromDb(d), desc: descOf(d), fromDb: true };
   return { id, name: "Recipe " + id, r: {}, noData: true };
 }
@@ -589,11 +589,11 @@ function matches(rec, pq) {
   if (pq.ids.some((n) => n !== Number(rec.id))) return false;
   if (pq.name && !rec.name.toLowerCase().includes(pq.name)) return false;
   if (!pq.terms.length) return true;
-  // # terms match the addon tip of a known recipe, or the spell description
-  // (recipes.json) of a not learned one or of a known one without an addon
-  // tip: the same result whether or not Wowhead data has been fetched yet.
-  const tip = (rec.unknown ? rec.desc : tipOf(rec.r) || rec.desc || "").toLowerCase();
-  return pq.terms.every((t) => tip.includes(t));
+  // # terms match only the Wowhead tooltip text in recipes.json (desc), for
+  // known and not learned recipes: not the addon tip, and the same result
+  // whether or not the browser has fetched Wowhead data yet.
+  const desc = (rec.desc || "").toLowerCase();
+  return pq.terms.every((t) => desc.includes(t));
 }
 
 const hhmm = (d) => pad(d.getHours()) + ":" + pad(d.getMinutes());

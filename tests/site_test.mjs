@@ -670,25 +670,12 @@ async function main() {
   eq("first match selected on search change", await selectedRows(), ["Bolt of Linen Cloth x2"]);
   await setSearch("copper");
   eq("name search hits other profession, empty groups hidden", [await groups(), await names()], [["Blacksmithing"], ["Copper Bracers", "Copper Mace"]]);
+  // No recipes.json on this page: no search text, so # terms find nothing.
   await setSearch("#two words");
-  eq("# term with a space (addon tip)", await names(), ["Copper Bracers"]);
+  eq("# term does not search the addon tip", await names(), []);
   await setSearch("#item level");
-  eq("# term does not search the Wowhead tooltip text (fetched or not)", await names(), []);
-  await setSearch("#binds #use:");
-  eq("multiple # terms all must match", await names(), ["Brown Linen Shirt"]);
-  await setSearch("#binds #two words");
-  eq("multiple # terms, one fails", await names(), []);
+  eq("# term does not search the Wowhead tooltip text that the browser fetched", await names(), []);
   eq("No matches line and empty detail", [await ev(`document.querySelector('.nomatch')?.textContent`), await detailText()], ["No matches", "No recipe selected"]);
-  await setSearch("copper #bracers");
-  eq("name part plus # term", await names(), ["Copper Bracers"]);
-  await setSearch("#e");
-  eq("recipes without tooltip never match a # term", await names(), ["Copper Bracers", "Bolt of Linen Cloth x2", "Brown Linen Robe", "Brown Linen Shirt"]);
-  await setSearch("#zzrecipeonly");
-  eq("recipe tip ignored when output item has a tip", await names(), []);
-  await setSearch("#combines");
-  eq("recipe-only tip is searched", await names(), ["Bolt of Linen Cloth x2"]);
-  await setSearch("#<b>");
-  eq("# term is a plain substring, not regex/markup", await names(), ["Brown Linen Robe"]);
   await setSearch("#.*");
   eq("regex characters are not special", await names(), []);
   await setSearch("  # ");
@@ -983,11 +970,21 @@ async function main() {
     [["Blacksmithing", "Enchanting", "Poisons", "Tailoring", "Zz" + XSS],
       [["Copper Bracers", false], ["Copper Mace", false], ["Bronze Axe", true], ["Copper Sword", true], ["Iron Buckle", true]], 0]);
   await setSearch("#e");
-  eq("# term: not learned recipes without a matching description stay out", await names(), ["Copper Bracers", "Bolt of Linen Cloth x2", "Brown Linen Robe", "Brown Linen Shirt"]);
+  eq("# term: known and not learned recipes without a matching description stay out", await names(), ["Copper Bracers", "Brown Linen Robe", "Brown Linen Shirt"]);
   await setSearch("#agi");
-  eq("# term matches the recipes.json description of a not learned recipe", [await names(), await ev(`document.querySelectorAll('#list .recipe.unknown').length`)], [["Bronze Axe"], 1]);
+  eq("# term matches the recipes.json description of known and not learned recipes", [await names(), await ev(`document.querySelectorAll('#list .recipe.unknown').length`)], [["Bronze Axe", "Brown Linen Shirt"], 1]);
+  await setSearch("#two words");
+  eq("# term does not search the addon tip of a known recipe that has a description", await names(), []);
+  await setSearch("#binds #use:");
+  eq("multiple # terms all must match", await names(), ["Brown Linen Shirt"]);
+  await setSearch("#binds #two words");
+  eq("multiple # terms, one fails", await names(), []);
+  await setSearch("copper #binds");
+  eq("name part plus # term", await names(), ["Copper Bracers"]);
   await setSearch("copper #agi");
   eq("name part and description term must both match", await names(), []);
+  await setSearch("#<b>");
+  eq("# term is a plain substring, not regex/markup", await names(), ["Brown Linen Robe"]);
   await setSearch("");
 
   // Search scope checkbox: off = the query filters the selected tab (its categories and Not learned section)
@@ -1064,7 +1061,7 @@ async function main() {
   await click("#searchunlearned");
   eq("not learned off: All view shows known matches only", [await ubox(), await unknownRows(), (await names()).includes("Copper Mace")], [false, 0, true]);
   await setSearch("#agi");
-  eq("not learned off: a description term finds nothing", await names(), []);
+  eq("not learned off: a description term finds known recipes only", await names(), ["Brown Linen Shirt"]);
   await setSearch("");
   await clickTab("Blacksmithing");
   await toggleScope();
