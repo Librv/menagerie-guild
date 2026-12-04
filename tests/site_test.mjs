@@ -910,6 +910,9 @@ async function main() {
   eq("not learned recipe: Requires line with names, then item names (data.json, Wowhead, 'Item <id>'), just above Reagents",
     await ev(`(() => { const r = document.querySelector('#detail .requires'); return [document.querySelectorAll('#detail .requires').length, r.textContent, r.nextElementSibling.textContent]; })()`),
     [1, "Requires: Anvil, Blacksmith Hammer, Copper Ingot, Coarse Thread, Item 5956", "Reagents:"]);
+  eq("Requires line: only the items are Wowhead links (tooltip on hover), opened safely; station and tool names are plain text",
+    await ev(`[...document.querySelectorAll('#detail .requires a')].map(a => [a.textContent, a.href, a.dataset.wowhead, a.target, a.rel])`),
+    [2840, 2320, 5956].map((id, i) => [["Copper Ingot", "Coarse Thread", "Item 5956"][i], "https://www.wowhead.com/forever/item=" + id, "item=" + id + "&domain=forever", "_blank", "noopener noreferrer"]));
   // A not learned name keeps its quality color, dimmed (filter and opacity), with the site's own
   // quality class and under the live Wowhead stylesheet (universal.css, ".q3 { color: #0070dd !important }").
   const rareNotLearned = await ev(`(() => {
@@ -941,8 +944,11 @@ async function main() {
   check("unknown recipe reagent name from data.json wins over Wowhead", (await detailText()).includes("3x Bolt of Linen Cloth"), await detailText());
   await selectRow("Brown Linen Shirt");
   eq("known recipe still shows members from data.json", await knownRows(), [["Ana", "14/10 17:46"], ["Ana Example", "22/11 21:32"]]);
-  const reqOf = () => ev(`[...document.querySelectorAll('#detail .requires')].map(e => [e.textContent, e.children.length])`);
+  const reqOf = () => ev(`[...document.querySelectorAll('#detail .requires')].map(e => [e.textContent, e.querySelectorAll('b').length])`);
   eq("known recipe: Requires line from recipes.json, markup shown literally, bad entries (5, null, \"\", \"x\", 0) left out of the good ones", await reqOf(), [["Requires: <b>Needle</b>, Coarse Thread", 0]]);
+  eq("Requires line: label in the line color, names in the game UI red",
+    await ev(`(() => { const r = document.querySelector('#detail .requires'); return [getComputedStyle(r).color, getComputedStyle(r.querySelector('.reqnames')).color]; })()`),
+    ["rgb(191, 191, 191)", "rgb(255, 32, 32)"]);
   await selectRow("Brown Linen Robe");
   eq("recipe without requires keys: no Requires line", await reqOf(), []);
   await selectRow("Bolt of Linen Cloth x2");

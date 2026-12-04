@@ -427,6 +427,17 @@ function whName(id) {
   return t && t.lines[0] && t.lines[0].segs.length ? t.lines[0].segs.map((x) => x.t).join("") : null;
 }
 
+// Link to the Wowhead Forever page of an item (a valid id). Wowhead's widget
+// (tooltips.js) shows its floating tooltip for it.
+function whItemLink(iid, cls) {
+  const a = el("a", cls);
+  a.href = "https://www.wowhead.com/forever/item=" + iid;
+  a.dataset.wowhead = "item=" + iid + "&domain=forever";
+  a.target = "_blank";
+  a.rel = "noopener noreferrer";
+  return a;
+}
+
 // The "Requires: A, B" line of the detail pane, from recipes.json: the station
 // and tool names (requires), then the exact tool items (requiresItems). An item
 // that data.json does not name gets its Wowhead name when the tooltip loads.
@@ -437,18 +448,27 @@ function requiresLine(id, alive) {
   const names = (Array.isArray(d.requires) ? d.requires : []).filter((s) => typeof s === "string" && s);
   const items = (Array.isArray(d.requiresItems) ? d.requiresItems : []).filter(validId);
   if (!names.length && !items.length) return null;
-  const parts = names.concat(items.map(itemName));
-  const line = el("div", "requires", "Requires: " + parts.join(", "));
-  items.forEach((iid, i) => {
-    if (hasItemName(iid)) return;
+  const line = el("div", "requires", "Requires: ");
+  const list = el("span", "reqnames");
+  line.appendChild(list);
+  const sep = () => { if (list.childNodes.length) list.append(", "); };
+  for (const n of names) {
+    sep();
+    list.append(n);
+  }
+  // Station and tool category names have no Wowhead page: only the items are links (Wowhead tooltip on hover).
+  for (const iid of items) {
+    sep();
+    const a = whItemLink(iid, "reqlink");
+    a.textContent = itemName(iid);
+    list.appendChild(a);
+    if (hasItemName(iid)) continue;
     // Not urgent: the reagents of the pane come first.
     withItem(iid, false, alive, () => {
       const wn = whName(iid);
-      if (!wn) return;
-      parts[names.length + i] = wn;
-      line.textContent = "Requires: " + parts.join(", ");
+      if (wn) a.textContent = wn;
     });
-  });
+  }
   return line;
 }
 
@@ -987,14 +1007,10 @@ function renderDetail() {
       const text = el("span", "rtext", label);
       if (validId(iid)) {
         // Wowhead's widget (tooltips.js) shows its floating tooltip for this link.
-        const a = el("a", "rlink");
-        a.href = "https://www.wowhead.com/forever/item=" + iid;
-        a.dataset.wowhead = "item=" + iid + "&domain=forever";
+        const a = whItemLink(iid, "rlink");
         // The widget anchors to the element box unless the link is display:inline.
         // This one is a flex box (icon + text), so ask for cursor mode explicitly.
         a.dataset.tooltipMode = "cursor";
-        a.target = "_blank";
-        a.rel = "noopener noreferrer";
         a.append(frame, text);
         line.appendChild(a);
       } else {
