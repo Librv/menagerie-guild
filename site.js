@@ -1373,6 +1373,16 @@ async function loadRecipes(url) {
   }
 }
 
+// The footer shows the game build of each file, before the static site version. A build
+// that is not dotted digits (or is missing) is left out, with its separator.
+function showBuilds() {
+  const ok = (b) => typeof b === "string" && /^\d+(\.\d+)+$/.test(b);
+  const parts = [];
+  if (ok(data.build)) parts.push("WoW Forever " + data.build);
+  if (recipesDb && ok(recipesDb.build)) parts.push("Recipes " + recipesDb.build);
+  $("builds").textContent = parts.map((p) => p + " · ").join("");
+}
+
 async function init() {
   window.addEventListener("popstate", onPopState);
   if (history.state && history.state.detail) history.replaceState(null, "");
@@ -1456,6 +1466,7 @@ async function init() {
   // result list shows first and then changes.
   await recipesLoad;
   data = loaded;
+  showBuilds();
   // Every profession of recipes.json gets a tab, also when no member has it
   // (then all its recipes are in "Not learned").
   if (recipesDb) {

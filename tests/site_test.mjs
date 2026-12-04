@@ -58,9 +58,9 @@ const indexHtml = fs.readFileSync(path.join(ROOT, "index.html"), "utf8");
 if (!dataUrlMeta.test(indexHtml)) throw new Error("index.html has no data-url meta tag");
 // The ?v= query on site.js and site.css makes browsers drop their cached copy
 // on each release: it must match the version text.
-const pageVersion = (indexHtml.match(/<span id="version"[^>]*>v([^<]+)</) || [])[1];
+const pageVersion = (indexHtml.match(/<span id="site-version"[^>]*>Site ([^<]+)</) || [])[1];
 for (const f of ["site.js", "site.css"]) {
-  if (!pageVersion || !indexHtml.includes(`${f}?v=${pageVersion}"`)) throw new Error(`index.html: ${f} needs ?v=${pageVersion} (the #version text)`);
+  if (!pageVersion || !indexHtml.includes(`${f}?v=${pageVersion}"`)) throw new Error(`index.html: ${f} needs ?v=${pageVersion} (the footer site version)`);
 }
 // The plain pages have no recipes-url meta tag: the flat list, as before the recipe gist. The cat pages have it.
 const recipesMeta = /<meta name="recipes-url" content="[^"]*">\n?/;
@@ -86,6 +86,16 @@ fs.copyFileSync(path.join(ROOT, "tests/site-fixture/added-recipes.json"), path.j
 fs.writeFileSync(path.join(siteDir, "added.html"), indexHtml.replace(dataUrlMeta, "$1added.json$2").replace(recipesUrlMeta, "$1added-recipes.json$2"));
 fs.writeFileSync(path.join(siteDir, "long.html"), plainHtml.replace(dataUrlMeta, "$1long.json$2"));
 
+// Footer builds: data.json without a build, and hostile or odd builds (markup, a number) in both files.
+const fixData = JSON.parse(fs.readFileSync(path.join(ROOT, "tests/site-fixture/data.json"), "utf8"));
+const fixRecipes = JSON.parse(fs.readFileSync(path.join(ROOT, "tests/site-fixture/recipes.json"), "utf8"));
+const footerVariant = (page, dataBuild, recipesBuild) => {
+  fs.writeFileSync(path.join(siteDir, page + "-data.json"), JSON.stringify({ ...fixData, build: dataBuild }));
+  fs.writeFileSync(path.join(siteDir, page + "-recipes.json"), JSON.stringify({ ...fixRecipes, build: recipesBuild }));
+  fs.writeFileSync(path.join(siteDir, page + ".html"), indexHtml.replace(dataUrlMeta, "$1" + page + "-data.json$2").replace(recipesUrlMeta, "$1" + page + "-recipes.json$2"));
+};
+footerVariant("footnodata", undefined, "1.60.1.71140");
+footerVariant("footodd", "1.2<img src=x onerror=window.__xss=1>", 5);
 fs.writeFileSync(path.join(siteDir, "bad.json"), JSON.stringify({ professions: { 1: "A" }, members: { m: { 1: { savedAt: 1, recipes: [5] } } }, recipes: { 5: { name: "R", reagents: [7, 8] } }, items: {} }));
 fs.writeFileSync(path.join(siteDir, "bad.html"), plainHtml.replace(dataUrlMeta, "$1bad.json$2"));
 // Spell-backed recipes (no output item). 13937 has an addon tip and the spell answers,
@@ -503,10 +513,11 @@ async function main() {
   check("1280x800: no page scroll, panes side by side", wide.sh <= wide.ih && wide.lr <= wide.dl && wide.lw > 0, wide);
   check("1280x800: search left of share box, same row", wide.sr <= wide.hl && wide.ht < wide.sb, wide);
   check("1280x800: search field top lines up with the share line, checkbox above it, tabs below", Math.abs(wide.st - wide.slt) <= 2 && wide.lab2 <= wide.st && wide.sb <= wide.tabt, wide);
-  const ver = await ev(`(() => { const v = document.getElementById('version').getBoundingClientRect(), t = document.querySelector('h1').getBoundingClientRect(), s = document.getElementById('share').getBoundingClientRect(); return {text: document.getElementById('version').textContent, vt: v.top, vr: v.right, vb: v.bottom, tt: t.top, tb: t.bottom, tr: t.right, sr: s.right, st: s.top}; })()`);
-  check("1280x800: version shown at the top right, in the title row",
-    /^v\d+\.\d+\.\d+$/.test(ver.text) && ver.vb <= ver.st && ver.vt < ver.tb && ver.vb > ver.tt && ver.vr > ver.tr && Math.abs(ver.vr - ver.sr) <= 1, ver);
-  const metrics = (width, height, mobile) => S("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile });
+  const footerText = () => ev(`document.getElementById('footer').innerText`);
+  eq("footer (no recipes.json on the page): the data.json build, then the site version", await footerText(), "WoW Forever 1.60.1.71139 · Site 1.9.0");
+  const foot = await ev(`(() => { const p = document.getElementById('panes').getBoundingClientRect(), f = document.getElementById('footer').getBoundingClientRect(); return {above: f.top - p.bottom, below: innerHeight - f.bottom}; })()`);
+  check("1280x800: footer under the panes, the same space below it as above it", foot.above > 0 && Math.abs(foot.above - foot.below) <= 1, foot);
+  const metrics =(width, height, mobile) => S("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile });
   await metrics(600, 800, false);
   const narrow = await geo();
   const vis = (id) => ev(`getComputedStyle(document.getElementById(${JSON.stringify(id)})).display !== 'none'`);
@@ -521,8 +532,8 @@ async function main() {
   const backShown = () => ev(`getComputedStyle(document.querySelector('#detail .backbtn')).display !== 'none'`);
   const histDetail = () => ev(`!!(history.state && history.state.detail)`);
   eq("375x740: initial view is the list, detail hidden", await view(), [true, false]);
-  const pane = await ev(`(() => { const l = document.getElementById('list').getBoundingClientRect(), a = document.getElementById('app').getBoundingClientRect(); return {lb: l.bottom, ab: a.bottom, ih: innerHeight, sh: document.documentElement.scrollHeight}; })()`);
-  check("375x740: no page scroll, the list pane fills down to the bottom of the app", pane.sh <= pane.ih && pane.lb >= pane.ab - 13, pane);
+  const pane = await ev(`(() => { const l = document.getElementById('list').getBoundingClientRect(), f = document.getElementById('footer').getBoundingClientRect(); return {lb: l.bottom, ft: f.top, fb: f.bottom, ih: innerHeight, sh: document.documentElement.scrollHeight}; })()`);
+  check("375x740: no page scroll, the list pane reaches the footer, the footer is inside the viewport", pane.sh <= pane.ih && pane.lb >= pane.ft - 13 && pane.fb <= pane.ih && pane.fb > pane.ft, pane);
   const ph = await ev(`(() => { const t = [...document.querySelectorAll('.tab')].map((e) => e.getBoundingClientRect()); const n = document.getElementById('tabs'); const r = document.querySelector('#list .recipe').getBoundingClientRect(); return {tops: new Set(t.map((b) => Math.round(b.top))).size, th: Math.min(...t.map((b) => b.height)), rh: r.height, scrolls: n.scrollWidth > n.clientWidth, font: getComputedStyle(document.getElementById('search')).fontSize, font2: getComputedStyle(document.getElementById('share-line')).fontSize, sw: document.documentElement.scrollWidth, iw: innerWidth}; })()`);
   check("375x740: tabs on one row, scrolling sideways, tabs and rows at least 40px tall", ph.tops === 1 && ph.scrolls && ph.th >= 40 && ph.rh >= 40, ph);
   check("375x740: inputs are 16px (no iOS zoom), no horizontal overflow", ph.font === "16px" && ph.font2 === "16px" && ph.sw <= ph.iw, ph);
@@ -590,7 +601,7 @@ async function main() {
   await metrics(740, 375, true);
   await sleep(100);
   const land = await ev(`(() => { const l = document.getElementById('list').getBoundingClientRect(), d = document.getElementById('detail'); return {lh: l.height, dd: getComputedStyle(d).display, sw: document.documentElement.scrollWidth, iw: innerWidth}; })()`);
-  check("740x375: phone layout, one pane (list) with height over 200, no overflow", land.dd === "none" && land.lh > 200 && land.sw <= land.iw, land);
+  check("740x375: phone layout, one pane (list) with height over 180, no overflow", land.dd === "none" && land.lh > 180 && land.sw <= land.iw, land);
 
   await click("#list .recipe", 1);
   eq("740x375: detail open before resizing to desktop", await histDetail(), true);
@@ -647,8 +658,10 @@ async function main() {
   await key("End", "End", 35);
   const wide2 = await listW();
   await setViewport(800);
+  await sleep(100);
   const shrunk = await listW();
   await setViewport(1280);
+  await sleep(100);
   const back = await listW();
   check("splitter: shrinking the window clamps the list, widening returns it to the wanted width", shrunk < wide2 - 50 && Math.abs(back - wide2) <= 2, { wide2, shrunk, back });
   await ev(`localStorage.clear()`);
@@ -1370,6 +1383,25 @@ async function main() {
   const expected404 = (e) => /status of 404/.test(e) && e.includes("/missing.json");
   const newErrs = consoleErrors.splice(errsCat).filter((e) => !expected404(e));
   eq("no other console errors from the failing recipes.json pages", newErrs, []);
+
+  // Footer builds: each part only when it is a dotted number, no markup injected
+  const footerOf = async (page) => {
+    await S("Page.navigate", { url: origin + page });
+    await waitFor(`document.querySelectorAll('#list .recipe').length > 0`, "list on " + page);
+    return [await footerText(), await ev(`[document.querySelectorAll('#footer *').length, typeof window.__xss]`)];
+  };
+  eq("footer: both builds when both files have one", await footerOf("/cat.html"), ["WoW Forever 1.60.1.71139 · Recipes 1.60.1.71139 · Site 1.9.0", [2, "undefined"]]);
+  await metrics(375, 740, true);
+  await sleep(100);
+  const wrap = await ev(`(() => { const f = document.getElementById('footer').getBoundingClientRect(); return {fb: f.bottom, ih: innerHeight, sh: document.documentElement.scrollHeight, sw: document.documentElement.scrollWidth, iw: innerWidth}; })()`);
+  check("375x740: footer with both builds: no page scroll, no horizontal overflow, inside the viewport", wrap.sh <= wrap.ih && wrap.sw <= wrap.iw && wrap.fb <= wrap.ih, wrap);
+  await metrics(1280, 800, false);
+  await sleep(100);
+  eq("footer: data.json without a build leaves out that part", await footerOf("/footnodata.html"), ["Recipes 1.60.1.71140 · Site 1.9.0", [2, "undefined"]]);
+  eq("footer: odd builds (markup, a number) are left out, nothing injected", await footerOf("/footodd.html"), ["Site 1.9.0", [2, "undefined"]]);
+  const errsFoot = consoleErrors.length;
+  eq("footer: recipes.json failed leaves out the Recipes part", await footerOf("/catfail.html"), ["WoW Forever 1.60.1.71139 · Site 1.9.0", [2, "undefined"]]);
+  eq("no other console errors from the footer pages", consoleErrors.splice(errsFoot).filter((e) => !expected404(e)), []);
 
   // Malformed data.json: the error line shows, not a blank page
   await S("Page.navigate", { url: origin + "/bad.html" });

@@ -1,5 +1,5 @@
 {
-  "build": "test",
+  "build": "1.60.1.71139",
   "version": 1,
   "professions": {
     "40": {"name": "Poisons", "categories": [{"id": 40, "name": "Poisons", "recipes": [4000]}]},

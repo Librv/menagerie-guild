@@ -20,7 +20,7 @@ body {
   color: var(--text);
   font: 15px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
 }
-#app { height: 100vh; height: 100dvh; display: flex; flex-direction: column; gap: 6px; padding: 24px; }
+#app { height: 100vh; height: 100dvh; display: flex; flex-direction: column; gap: 6px; padding: 24px 24px 6px; }
 h1 { margin: 0; color: var(--gold); font-size: 18px; font-weight: 600; }
 input, button {
   background: #16161d;
@@ -204,8 +204,7 @@ h2.group { margin: 0; padding: 4px 8px; color: var(--gold); font-size: 15px; fon
 .recipe[aria-checked="true"] .rsel::after, .cattick[aria-checked="true"]::after { content: ""; position: absolute; left: 30%; top: 8%; width: 25%; height: 55%; border: solid #111; border-width: 0 2px 2px 0; transform: rotate(45deg); }
 .known { display: flex; justify-content: space-between; gap: 12px; padding: 1px 0; }
 .kdate { color: var(--dim); }
-.titlebar { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
-.version { color: var(--dim); font-size: 12px; }
+.footer { color: var(--dim); font-size: 12px; line-height: 1.3; }
 .share { min-width: 0; grid-column: 2; grid-row: 1 / span 2; display: grid; grid-template-rows: subgrid; align-items: end; }
 .share p { margin: 0; color: var(--light); }
 .share-row { display: flex; gap: 6px; }
@@ -216,7 +215,7 @@ h2.group { margin: 0; padding: 4px 8px; color: var(--gold); font-size: 15px; fon
 /* Phone layout: the same query is PHONE_QUERY in site.js. The panes show the list or the
    detail (#app.showdetail), never both. #app stays a 100dvh column, the pane scrolls inside. */
 @media (max-width: 700px), (max-height: 500px) {
-  #app { padding: 12px; }
+  #app { padding: 12px 12px 6px; }
   .splitter { display: none; }
   .list, .detail { flex: 1; min-width: 0; }
   #app.showdetail .list, #app:not(.showdetail) .detail { display: none; }
@@ -244,7 +243,7 @@ h2.group { margin: 0; padding: 4px 8px; color: var(--gold); font-size: 15px; fon
 /* Landscape phone: the header takes little height. The search options, the search and the
    share line stand in one row; an opened share block gets its own row below. */
 @media (max-height: 500px) {
-  #app { padding: 8px 12px; gap: 2px; }
+  #app { padding: 8px 12px 2px; gap: 2px; }
   h1 { font-size: 16px; }
   .tabs { margin-top: 2px; }
   .toprow { grid-template-columns: auto 1fr auto; grid-template-rows: auto; align-items: center; margin-top: 0; }
