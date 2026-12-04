@@ -96,6 +96,11 @@ const footerVariant = (page, dataBuild, recipesBuild) => {
 };
 footerVariant("footnodata", undefined, "1.60.1.71140");
 footerVariant("footodd", "1.2<img src=x onerror=window.__xss=1>", 5);
+// requiresLinks missing, and not a map (an array).
+for (const [page, links] of [["reqnolinks", undefined], ["reqbadlinks", [{ Anvil: { object: 1685 } }]]]) {
+  fs.writeFileSync(path.join(siteDir, page + "-recipes.json"), JSON.stringify({ ...fixRecipes, requiresLinks: links }));
+  fs.writeFileSync(path.join(siteDir, page + ".html"), indexHtml.replace(dataUrlMeta, "$1data.json$2").replace(recipesUrlMeta, "$1" + page + "-recipes.json$2"));
+}
 fs.writeFileSync(path.join(siteDir, "bad.json"), JSON.stringify({ professions: { 1: "A" }, members: { m: { 1: { savedAt: 1, recipes: [5] } } }, recipes: { 5: { name: "R", reagents: [7, 8] } }, items: {} }));
 fs.writeFileSync(path.join(siteDir, "bad.html"), plainHtml.replace(dataUrlMeta, "$1bad.json$2"));
 // Spell-backed recipes (no output item). 13937 has an addon tip and the spell answers,
@@ -910,9 +915,11 @@ async function main() {
   eq("not learned recipe: Requires line with names, then item names (data.json, Wowhead, 'Item <id>'), just above Reagents",
     await ev(`(() => { const r = document.querySelector('#detail .requires'); return [document.querySelectorAll('#detail .requires').length, r.textContent, r.nextElementSibling.textContent]; })()`),
     [1, "Requires: Anvil, Blacksmith Hammer, Copper Ingot, Coarse Thread, Item 5956", "Reagents:"]);
-  eq("Requires line: only the items are Wowhead links (tooltip on hover), opened safely; station and tool names are plain text",
-    await ev(`[...document.querySelectorAll('#detail .requires a')].map(a => [a.textContent, a.href, a.dataset.wowhead, a.target, a.rel])`),
-    [2840, 2320, 5956].map((id, i) => [["Copper Ingot", "Coarse Thread", "Item 5956"][i], "https://www.wowhead.com/forever/item=" + id, "item=" + id + "&domain=forever", "_blank", "noopener noreferrer"]));
+  const reqLinks = () => ev(`[...document.querySelectorAll('#detail .requires a')].map(a => [a.textContent, a.href, a.dataset.wowhead, a.target, a.rel, a.className])`);
+  const reqLink = (name, type, id) => [name, "https://www.wowhead.com/forever/" + type + "=" + id, type + "=" + id + "&domain=forever", "_blank", "noopener noreferrer", "reqlink"];
+  eq("Requires line: names with a requiresLinks entry (object; item before object) and the items are Wowhead links (tooltip on hover), opened safely",
+    await reqLinks(),
+    [reqLink("Anvil", "object", 1685), reqLink("Blacksmith Hammer", "item", 5956), reqLink("Copper Ingot", "item", 2840), reqLink("Coarse Thread", "item", 2320), reqLink("Item 5956", "item", 5956)]);
   // A not learned name keeps its quality color, dimmed (filter and opacity), with the site's own
   // quality class and under the live Wowhead stylesheet (universal.css, ".q3 { color: #0070dd !important }").
   const rareNotLearned = await ev(`(() => {
@@ -946,6 +953,8 @@ async function main() {
   eq("known recipe still shows members from data.json", await knownRows(), [["Ana", "14/10 17:46"], ["Ana Example", "22/11 21:32"]]);
   const reqOf = () => ev(`[...document.querySelectorAll('#detail .requires')].map(e => [e.textContent, e.querySelectorAll('b').length])`);
   eq("known recipe: Requires line from recipes.json, markup shown literally, bad entries (5, null, \"\", \"x\", 0) left out of the good ones", await reqOf(), [["Requires: <b>Needle</b>, Coarse Thread", 0]]);
+  eq("Requires line: a name with a hostile requiresLinks entry (markup in the item id, a negative object id) stays plain text, nothing injected",
+    [await reqLinks(), await ev(`window.__xss`)], [[reqLink("Coarse Thread", "item", 2320)], undefined]);
   eq("Requires line: label in the line color, names in the game UI red",
     await ev(`(() => { const r = document.querySelector('#detail .requires'); return [getComputedStyle(r).color, getComputedStyle(r.querySelector('.reqnames')).color]; })()`),
     ["rgb(191, 191, 191)", "rgb(255, 32, 32)"]);
@@ -1375,6 +1384,18 @@ async function main() {
     await clickTab("Tailoring");
     eq("corrupt stored fold values (" + bad + "): defaults apply, Not learned open", [await heads(), await secHead(), await subHeads(), await ev(`document.getElementById('error').hidden`)],
       [[["Cloth", "3", "true"], ["Other", "3", "true"]], [["Not learned", "1", "true"]], [["Bags", "1", "true"]], true]);
+  }
+  await ev(`localStorage.clear()`);
+
+  // requiresLinks missing or not a map: the page works, station and tool names are plain text, the items stay links.
+  for (const page of ["/reqnolinks.html", "/reqbadlinks.html"]) {
+    await loadCat(page);
+    await clickTab("Blacksmithing");
+    await selectRow("Copper Sword");
+    await waitFor(`document.querySelector('#detail .requires')?.textContent.includes('Copper Ingot')`, "requires line on " + page);
+    eq("requiresLinks " + (page === "/reqnolinks.html" ? "missing" : "not a map") + ": names plain text, items links, no error box",
+      [(await reqOf())[0][0], (await reqLinks()).map((l) => l[0]), await ev(`document.getElementById('error').hidden`)],
+      ["Requires: Anvil, Blacksmith Hammer, Copper Ingot, Coarse Thread, Item 5956", ["Copper Ingot", "Coarse Thread", "Item 5956"], true]);
   }
   await ev(`localStorage.clear()`);
 

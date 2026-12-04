@@ -1,6 +1,7 @@
 {
   "build": "1.60.1.71139",
   "version": 1,
+  "requiresLinks": {"Anvil": {"object": 1685}, "Blacksmith Hammer": {"item": 5956, "object": 7}, "<b>Needle</b>": {"item": "2320\" onmouseover=\"window.__xss=1", "object": -4}},
   "professions": {
     "40": {"name": "Poisons", "categories": [{"id": 40, "name": "Poisons", "recipes": [4000]}]},
     "3012": {"name": "No Recipes", "categories": [{"id": 3012, "name": "None", "recipes": []}]},

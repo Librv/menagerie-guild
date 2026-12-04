@@ -427,20 +427,35 @@ function whName(id) {
   return t && t.lines[0] && t.lines[0].segs.length ? t.lines[0].segs.map((x) => x.t).join("") : null;
 }
 
-// Link to the Wowhead Forever page of an item (a valid id). Wowhead's widget
-// (tooltips.js) shows its floating tooltip for it.
-function whItemLink(iid, cls) {
+// Link to the Wowhead Forever page of an item or an object (type "item" or
+// "object", a valid id). Wowhead's widget (tooltips.js) shows its floating tooltip for it.
+function whLink(type, id, cls) {
   const a = el("a", cls);
-  a.href = "https://www.wowhead.com/forever/item=" + iid;
-  a.dataset.wowhead = "item=" + iid + "&domain=forever";
+  a.href = "https://www.wowhead.com/forever/" + type + "=" + id;
+  a.dataset.wowhead = type + "=" + id + "&domain=forever";
   a.target = "_blank";
   a.rel = "noopener noreferrer";
   return a;
 }
 
+const whItemLink = (iid, cls) => whLink("item", iid, cls);
+
+// Wowhead link of a station or tool name from the requiresLinks map of
+// recipes.json ({"item": id} or {"object": id}; the item wins), or null. The
+// file is untrusted: a bad map or entry gives no link.
+function requiresNameLink(name) {
+  const m = recipesDb && recipesDb.requiresLinks;
+  if (!isObj(m) || !Object.hasOwn(m, name) || !isObj(m[name])) return null;
+  const e = m[name];
+  if (validId(e.item)) return whLink("item", e.item, "reqlink");
+  if (validId(e.object)) return whLink("object", e.object, "reqlink");
+  return null;
+}
+
 // The "Requires: A, B" line of the detail pane, from recipes.json: the station
-// and tool names (requires), then the exact tool items (requiresItems). An item
-// that data.json does not name gets its Wowhead name when the tooltip loads.
+// and tool names (requires), then the exact tool items (requiresItems). A name
+// with a requiresLinks entry and each item are Wowhead links (tooltip on hover).
+// An item that data.json does not name gets its Wowhead name when the tooltip loads.
 // Null when the recipe has none. The file is untrusted: bad entries are left out.
 function requiresLine(id, alive) {
   const d = dbRecipe(id);
@@ -454,9 +469,14 @@ function requiresLine(id, alive) {
   const sep = () => { if (list.childNodes.length) list.append(", "); };
   for (const n of names) {
     sep();
-    list.append(n);
+    const a = requiresNameLink(n);
+    if (!a) {
+      list.append(n);
+      continue;
+    }
+    a.textContent = n;
+    list.appendChild(a);
   }
-  // Station and tool category names have no Wowhead page: only the items are links (Wowhead tooltip on hover).
   for (const iid of items) {
     sep();
     const a = whItemLink(iid, "reqlink");
@@ -1386,7 +1406,8 @@ function checkData(d) {
 }
 
 // Shape check of recipes.json. Throws on a shape the page cannot use (then the
-// page shows the flat lists, as it does without the file).
+// page shows the flat lists, as it does without the file). A bad requiresLinks
+// is not an error: requiresNameLink gives no link for it.
 function checkRecipes(d) {
   const bad = (what) => { throw new Error("bad recipes: " + what); };
   if (!isObj(d) || d.version !== 1 || !isObj(d.professions) || !isObj(d.recipes)) bad("shape");
