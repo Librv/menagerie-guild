@@ -1425,13 +1425,13 @@ async function main() {
   // Search filters: >N / <N required level (desc), >rarity / <rarity (recipes.json quality, else data.json item quality)
   await loadCat("/filt.html");
   const filt = async (q) => { await setSearch(q); return names(); };
-  eq("level filter is strict: >45 leaves only the level 50 recipe", await filt("boots >45"), ["Plate Boots"]);
-  eq("level filter is strict: <45 leaves only the level 30 recipe", await filt("boots <45"), ["Cloth Boots"]);
-  eq("rarity filter is strict: >uncommon needs rare or better, the item quality is the fallback, an invalid recipes.json quality (99) uses it too",
-    await filt("boots >uncommon"), ["Cloth Boots", "Iron Boots", "Leather Boots", "Odd Boots"]);
-  eq("rarity filter: <rare", await filt("boots <rare"), ["Plate Boots"]);
-  eq("name, level range and rarity combine (all must hold)", await filt("boots >40 <50 >uncommon"), ["Iron Boots", "Leather Boots", "Odd Boots"]);
-  eq("filter tokens work after a # term", await filt("boots #requires >45"), ["Plate Boots"]);
+  eq("level filter includes the value: >50 leaves only the level 50 recipe", await filt("boots >50"), ["Plate Boots"]);
+  eq("level filter includes the value: <30 leaves only the level 30 recipe", await filt("boots <30"), ["Cloth Boots"]);
+  eq("rarity filter includes the value: >rare needs rare or better, the item quality is the fallback, an invalid recipes.json quality (99) uses it too",
+    await filt("boots >rare"), ["Cloth Boots", "Iron Boots", "Leather Boots", "Odd Boots"]);
+  eq("rarity filter includes the value: <uncommon", await filt("boots <uncommon"), ["Plate Boots"]);
+  eq("name, level range and rarity combine (all must hold)", await filt("boots >40 <50 >uncommon"), ["Iron Boots", "Leather Boots", "Odd Boots", "Plate Boots"]);
+  eq("filter tokens work after a # term", await filt("boots #requires >50"), ["Plate Boots"]);
   eq("unknown rarity word and a bare > are ignored", await filt("boots >foo >"), ["Cloth Boots", "Iron Boots", "Leather Boots", "Odd Boots", "Plain Boots", "Plate Boots", "Str Boots"]);
   eq("level filter hides a recipe without Requires Level", await filt("boots >0"), ["Cloth Boots", "Iron Boots", "Leather Boots", "Odd Boots", "Plate Boots", "Str Boots"]);
   eq("rarity filter hides a recipe with no quality and one with an invalid quality (\"3\") and no item quality", await filt(">poor"), ["Cloth Boots", "Iron Boots", "Leather Boots", "Odd Boots", "Plate Boots"]);

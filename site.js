@@ -648,7 +648,7 @@ const RARITIES = ["poor", "common", "uncommon", "rare", "epic", "legendary", "ar
 // Same rules as the addon search: "name part #term #term", plus "$id" terms:
 // a recipe ID, matched exactly (not as a prefix). A "$" without digits is ignored.
 // ">N" and "<N" filter by required level, ">word" and "<word" by rarity, both
-// strict, anywhere in the query as a word of its own (so "#<b>" stays a plain
+// including the value (">40" means 40 or more), anywhere in the query as a word of its own (so "#<b>" stays a plain
 // term). A ">" or "<" word without digits or a rarity name is ignored.
 function parseQuery(q) {
   q = q.toLowerCase();
@@ -691,8 +691,8 @@ function recipeRarity(rec) {
   return it && validQuality(it.quality) ? it.quality : null;
 }
 
-// Strict comparisons; an active filter hides a recipe without a value.
-const passes = (v, conds) => !conds.length || (v !== null && conds.every((c) => (c.gt ? v > c.n : v < c.n)));
+// ">" means at least, "<" at most; an active filter hides a recipe without a value.
+const passes = (v, conds) => !conds.length || (v !== null && conds.every((c) => (c.gt ? v >= c.n : v <= c.n)));
 
 function matches(rec, pq) {
   if (rec.unknown && !searchUnlearned) return false;
