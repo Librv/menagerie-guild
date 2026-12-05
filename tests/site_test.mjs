@@ -101,6 +101,29 @@ for (const [page, links] of [["reqnolinks", undefined], ["reqbadlinks", [{ Anvil
   fs.writeFileSync(path.join(siteDir, page + "-recipes.json"), JSON.stringify({ ...fixRecipes, requiresLinks: links }));
   fs.writeFileSync(path.join(siteDir, page + ".html"), indexHtml.replace(dataUrlMeta, "$1data.json$2").replace(recipesUrlMeta, "$1" + page + "-recipes.json$2"));
 }
+// Search filters (>N, <N, >rarity): seven "Boots" recipes with levels in the desc and qualities in
+// recipes.json or, as a fallback, on the data.json output item. Ids 5 (99) and 6 ("3") have invalid recipes.json qualities.
+{
+  const boots = [
+    // [id, name, level, recipes.json quality, data.json item quality]
+    [1, "Iron Boots", 45, 3, undefined],
+    [2, "Plate Boots", 50, 2, undefined],
+    [3, "Cloth Boots", 30, 4, undefined],
+    [4, "Leather Boots", 45, undefined, 3],
+    [5, "Odd Boots", 45, 99, 4],
+    [6, "Str Boots", 45, "3", undefined],
+    [7, "Plain Boots", null, undefined, undefined],
+  ];
+  const rec = {}, drec = {}, items = {};
+  for (const [id, name, level, q, itemQ] of boots) {
+    rec[id] = { name, categories: [1], output: 100 + id, outputQty: 1, reagents: [], quality: q, desc: level === null ? undefined : name + "\nRequires Level " + level };
+    drec[id] = { name, output: 100 + id };
+    items[100 + id] = { name, quality: itemQ };
+  }
+  fs.writeFileSync(path.join(siteDir, "filt-recipes.json"), JSON.stringify({ version: 1, professions: { 164: { name: "Blacksmithing", categories: [{ id: 1, name: "Boots", recipes: boots.map((b) => b[0]) }] } }, recipes: rec }));
+  fs.writeFileSync(path.join(siteDir, "filt-data.json"), JSON.stringify({ professions: { 164: "Blacksmithing" }, members: { M: { 164: { savedAt: 1795383147, recipes: boots.map((b) => b[0]) } } }, recipes: drec, items }));
+  fs.writeFileSync(path.join(siteDir, "filt.html"), indexHtml.replace(dataUrlMeta, "$1filt-data.json$2").replace(recipesUrlMeta, "$1filt-recipes.json$2"));
+}
 fs.writeFileSync(path.join(siteDir, "bad.json"), JSON.stringify({ professions: { 1: "A" }, members: { m: { 1: { savedAt: 1, recipes: [5] } } }, recipes: { 5: { name: "R", reagents: [7, 8] } }, items: {} }));
 fs.writeFileSync(path.join(siteDir, "bad.html"), plainHtml.replace(dataUrlMeta, "$1bad.json$2"));
 // Spell-backed recipes (no output item). 13937 has an addon tip and the spell answers,
@@ -520,7 +543,7 @@ async function main() {
   check("1280x800: search left of share box, same row", wide.sr <= wide.hl && wide.ht < wide.sb, wide);
   check("1280x800: search field top lines up with the share line, checkbox above it, tabs below", Math.abs(wide.st - wide.slt) <= 2 && wide.lab2 <= wide.st && wide.sb <= wide.tabt, wide);
   const footerText = () => ev(`document.getElementById('footer').innerText`);
-  eq("footer (no recipes.json on the page): the data.json build, then the site version", await footerText(), "WoW Forever 1.60.1.71139 · 1.10.0");
+  eq("footer (no recipes.json on the page): the data.json build, then the site version", await footerText(), "WoW Forever 1.60.1.71139 · 1.11.0");
   const foot = await ev(`(() => { const p = document.getElementById('panes').getBoundingClientRect(), f = document.getElementById('footer').getBoundingClientRect(); return {above: f.top - p.bottom, below: innerHeight - f.bottom}; })()`);
   check("1280x800: footer under the panes, the same space below it as above it", foot.above > 0 && Math.abs(foot.above - foot.below) <= 1, foot);
   const metrics =(width, height, mobile) => S("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile });
@@ -1399,6 +1422,22 @@ async function main() {
   }
   await ev(`localStorage.clear()`);
 
+  // Search filters: >N / <N required level (desc), >rarity / <rarity (recipes.json quality, else data.json item quality)
+  await loadCat("/filt.html");
+  const filt = async (q) => { await setSearch(q); return names(); };
+  eq("level filter is strict: >45 leaves only the level 50 recipe", await filt("boots >45"), ["Plate Boots"]);
+  eq("level filter is strict: <45 leaves only the level 30 recipe", await filt("boots <45"), ["Cloth Boots"]);
+  eq("rarity filter is strict: >uncommon needs rare or better, the item quality is the fallback, an invalid recipes.json quality (99) uses it too",
+    await filt("boots >uncommon"), ["Cloth Boots", "Iron Boots", "Leather Boots", "Odd Boots"]);
+  eq("rarity filter: <rare", await filt("boots <rare"), ["Plate Boots"]);
+  eq("name, level range and rarity combine (all must hold)", await filt("boots >40 <50 >uncommon"), ["Iron Boots", "Leather Boots", "Odd Boots"]);
+  eq("filter tokens work after a # term", await filt("boots #requires >45"), ["Plate Boots"]);
+  eq("unknown rarity word and a bare > are ignored", await filt("boots >foo >"), ["Cloth Boots", "Iron Boots", "Leather Boots", "Odd Boots", "Plain Boots", "Plate Boots", "Str Boots"]);
+  eq("level filter hides a recipe without Requires Level", await filt("boots >0"), ["Cloth Boots", "Iron Boots", "Leather Boots", "Odd Boots", "Plate Boots", "Str Boots"]);
+  eq("rarity filter hides a recipe with no quality and one with an invalid quality (\"3\") and no item quality", await filt(">poor"), ["Cloth Boots", "Iron Boots", "Leather Boots", "Odd Boots", "Plate Boots"]);
+  await setSearch("");
+  await ev(`localStorage.clear()`);
+
   // recipes.json missing, hanging or unusable: the flat list, no error box
   const errsCat = consoleErrors.length;
   const flatState = async () => [await names(), await ev(`document.querySelectorAll('#list .cathead').length`), await ev(`document.getElementById('error').hidden`), await ev(`document.getElementById('status').textContent`)];
@@ -1429,17 +1468,17 @@ async function main() {
     await waitFor(`document.querySelectorAll('#list .recipe').length > 0`, "list on " + page);
     return [await footerText(), await ev(`[document.querySelectorAll('#footer *').length, typeof window.__xss]`)];
   };
-  eq("footer: both builds when both files have one", await footerOf("/cat.html"), ["WoW Forever 1.60.1.71139 · Recipes 1.60.1.71139 · 1.10.0", [2, "undefined"]]);
+  eq("footer: both builds when both files have one", await footerOf("/cat.html"), ["WoW Forever 1.60.1.71139 · Recipes 1.60.1.71139 · 1.11.0", [2, "undefined"]]);
   await metrics(375, 740, true);
   await sleep(100);
   const wrap = await ev(`(() => { const f = document.getElementById('footer').getBoundingClientRect(); return {fb: f.bottom, ih: innerHeight, sh: document.documentElement.scrollHeight, sw: document.documentElement.scrollWidth, iw: innerWidth}; })()`);
   check("375x740: footer with both builds: no page scroll, no horizontal overflow, inside the viewport", wrap.sh <= wrap.ih && wrap.sw <= wrap.iw && wrap.fb <= wrap.ih, wrap);
   await metrics(1280, 800, false);
   await sleep(100);
-  eq("footer: data.json without a build leaves out that part", await footerOf("/footnodata.html"), ["Recipes 1.60.1.71140 · 1.10.0", [2, "undefined"]]);
-  eq("footer: odd builds (markup, a number) are left out, nothing injected", await footerOf("/footodd.html"), ["1.10.0", [2, "undefined"]]);
+  eq("footer: data.json without a build leaves out that part", await footerOf("/footnodata.html"), ["Recipes 1.60.1.71140 · 1.11.0", [2, "undefined"]]);
+  eq("footer: odd builds (markup, a number) are left out, nothing injected", await footerOf("/footodd.html"), ["1.11.0", [2, "undefined"]]);
   const errsFoot = consoleErrors.length;
-  eq("footer: recipes.json failed leaves out the Recipes part", await footerOf("/catfail.html"), ["WoW Forever 1.60.1.71139 · 1.10.0", [2, "undefined"]]);
+  eq("footer: recipes.json failed leaves out the Recipes part", await footerOf("/catfail.html"), ["WoW Forever 1.60.1.71139 · 1.11.0", [2, "undefined"]]);
   eq("no other console errors from the footer pages", consoleErrors.splice(errsFoot).filter((e) => !expected404(e)), []);
 
   // Malformed data.json: the error line shows, not a blank page

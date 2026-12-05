@@ -642,8 +642,14 @@ function saveCollapsed(profId, set) {
   try { localStorage.setItem(COLLAPSED_PREFIX + profId, JSON.stringify([...set])); } catch (e) { /* storage blocked: not kept */ }
 }
 
+// Rarity names of the ">word" and "<word" search filters, as quality 0..7.
+const RARITIES = ["poor", "common", "uncommon", "rare", "epic", "legendary", "artifact", "heirloom"];
+
 // Same rules as the addon search: "name part #term #term", plus "$id" terms:
 // a recipe ID, matched exactly (not as a prefix). A "$" without digits is ignored.
+// ">N" and "<N" filter by required level, ">word" and "<word" by rarity, both
+// strict, anywhere in the query as a word of its own (so "#<b>" stays a plain
+// term). A ">" or "<" word without digits or a rarity name is ignored.
 function parseQuery(q) {
   q = q.toLowerCase();
   const ids = [];
@@ -651,18 +657,49 @@ function parseQuery(q) {
     if (d) ids.push(Number(d));
     return " ";
   });
+  const levels = [];
+  const rarities = [];
+  q = q.replace(/(?<=^|\s)([<>])(\d+|[a-z]*)(?=\s|$)/g, (m, op, v) => {
+    if (/^\d/.test(v)) levels.push({ gt: op === ">", n: Number(v) });
+    else if (RARITIES.includes(v)) rarities.push({ gt: op === ">", n: RARITIES.indexOf(v) });
+    return " ";
+  });
   const parts = q.split("#");
   return {
     name: parts[0].trim(),
     terms: parts.slice(1).map((t) => t.trim()).filter((t) => t),
     ids,
+    levels,
+    rarities,
   };
 }
+
+// Required level of a recipe ("Requires Level N" in the Wowhead tooltip text
+// of recipes.json), or null.
+function recipeLevel(rec) {
+  const m = /requires level (\d+)/i.exec(rec.desc || "");
+  return m ? Number(m[1]) : null;
+}
+
+// Rarity of the output item of a recipe: `quality` in recipes.json, else the
+// quality of the item in data.json; null when neither has a valid value. Both
+// files are untrusted.
+function recipeRarity(rec) {
+  const d = dbRecipe(rec.id);
+  if (d && validQuality(d.quality)) return d.quality;
+  const it = rec.r && rec.r.output !== undefined && Object.hasOwn(data.items, rec.r.output) ? data.items[rec.r.output] : null;
+  return it && validQuality(it.quality) ? it.quality : null;
+}
+
+// Strict comparisons; an active filter hides a recipe without a value.
+const passes = (v, conds) => !conds.length || (v !== null && conds.every((c) => (c.gt ? v > c.n : v < c.n)));
 
 function matches(rec, pq) {
   if (rec.unknown && !searchUnlearned) return false;
   if (pq.ids.some((n) => n !== Number(rec.id))) return false;
   if (pq.name && !rec.name.toLowerCase().includes(pq.name)) return false;
+  if (!passes(pq.levels.length ? recipeLevel(rec) : null, pq.levels)) return false;
+  if (!passes(pq.rarities.length ? recipeRarity(rec) : null, pq.rarities)) return false;
   if (!pq.terms.length) return true;
   // # terms match only the Wowhead tooltip text in recipes.json (desc), for
   // known and not learned recipes: not the addon tip, and the same result
