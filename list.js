@@ -454,7 +454,7 @@ function render() {
   $("sharebar").hidden = !shared;
   if (shared) {
     const n = shared.missing;
-    $("sharemsg").textContent = "Shared list. Crafts you change here are not saved."
+    $("sharemsg").textContent = "Crafts you change here are not saved."
       + (n ? " " + (n === 1 ? "1 recipe in the link was" : n + " recipes in the link were") + " not found." : "");
     $("saveshared").hidden = $("addshared").hidden = !entries.length;
   }
@@ -520,7 +520,7 @@ async function init() {
   setupSplitter();
   $("clear").addEventListener("click", () => save({}));
   copyWithFeedback($("copylink"), shareUrl, () => "Copy link");
-  sharedButton($("saveshared"), "Save as my list", "Save failed", (own, crafts) => ({ ...crafts }));
+  sharedButton($("saveshared"), "Overwrite my list", "Overwrite failed", (own, crafts) => ({ ...crafts }));
   sharedButton($("addshared"), "Add to my list", "Add failed", (own, crafts) => ({ ...crafts, ...own }));
   window.addEventListener("storage", (e) => {
     if (shared) return;

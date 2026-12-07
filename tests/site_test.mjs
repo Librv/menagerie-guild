@@ -552,7 +552,7 @@ async function main() {
   check("1280x800: search left of share box, same row", wide.sr <= wide.hl && wide.ht < wide.sb, wide);
   check("1280x800: search field top lines up with the share line, checkbox above it, tabs below", Math.abs(wide.st - wide.slt) <= 2 && wide.lab2 <= wide.st && wide.sb <= wide.tabt, wide);
   const footerText = () => ev(`document.getElementById('footer').innerText`);
-  eq("footer (no recipes.json on the page): the data.json build, then the site version", await footerText(), "WoW Forever 1.60.1.71139 · 1.12.4");
+  eq("footer (no recipes.json on the page): the data.json build, then the site version", await footerText(), "WoW Forever 1.60.1.71139 · 1.12.5");
   const foot = await ev(`(() => { const p = document.getElementById('panes').getBoundingClientRect(), f = document.getElementById('footer').getBoundingClientRect(); return {above: f.top - p.bottom, below: innerHeight - f.bottom}; })()`);
   check("1280x800: footer under the panes, the same space below it as above it", foot.above > 0 && Math.abs(foot.above - foot.below) <= 1, foot);
   const metrics =(width, height, mobile) => S("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile });
@@ -1542,17 +1542,17 @@ async function main() {
     await waitFor(`document.querySelectorAll('#list .recipe').length > 0`, "list on " + page);
     return [await footerText(), await ev(`[document.querySelectorAll('#footer *').length, typeof window.__xss]`)];
   };
-  eq("footer: both builds when both files have one", await footerOf("/cat.html"), ["WoW Forever 1.60.1.71139 · Recipes 1.60.1.71139 · 1.12.4", [2, "undefined"]]);
+  eq("footer: both builds when both files have one", await footerOf("/cat.html"), ["WoW Forever 1.60.1.71139 · Recipes 1.60.1.71139 · 1.12.5", [2, "undefined"]]);
   await metrics(375, 740, true);
   await sleep(100);
   const wrap = await ev(`(() => { const f = document.getElementById('footer').getBoundingClientRect(); return {fb: f.bottom, ih: innerHeight, sh: document.documentElement.scrollHeight, sw: document.documentElement.scrollWidth, iw: innerWidth}; })()`);
   check("375x740: footer with both builds: no page scroll, no horizontal overflow, inside the viewport", wrap.sh <= wrap.ih && wrap.sw <= wrap.iw && wrap.fb <= wrap.ih, wrap);
   await metrics(1280, 800, false);
   await sleep(100);
-  eq("footer: data.json without a build leaves out that part", await footerOf("/footnodata.html"), ["Recipes 1.60.1.71140 · 1.12.4", [2, "undefined"]]);
-  eq("footer: odd builds (markup, a number) are left out, nothing injected", await footerOf("/footodd.html"), ["1.12.4", [2, "undefined"]]);
+  eq("footer: data.json without a build leaves out that part", await footerOf("/footnodata.html"), ["Recipes 1.60.1.71140 · 1.12.5", [2, "undefined"]]);
+  eq("footer: odd builds (markup, a number) are left out, nothing injected", await footerOf("/footodd.html"), ["1.12.5", [2, "undefined"]]);
   const errsFoot = consoleErrors.length;
-  eq("footer: recipes.json failed leaves out the Recipes part", await footerOf("/catfail.html"), ["WoW Forever 1.60.1.71139 · 1.12.4", [2, "undefined"]]);
+  eq("footer: recipes.json failed leaves out the Recipes part", await footerOf("/catfail.html"), ["WoW Forever 1.60.1.71139 · 1.12.5", [2, "undefined"]]);
   eq("no other console errors from the footer pages", consoleErrors.splice(errsFoot).filter((e) => !expected404(e)), []);
 
   // The list page: rows for the stored IDs, detail, remove, Clear, phone
@@ -1786,7 +1786,7 @@ async function main() {
     eq("shared view: only the shared known recipes, no [x], no Clear, no Copy link, Save and Add shown, the note counts the skipped",
       [await lrows(), await shown("#listbox .rremove"), await vis("listtools"), await vis("saveshared"), await vis("addshared"), await ev(`document.getElementById('sharemsg').textContent`)],
       [[["Copper Bracers", "Blacksmithing"], ["Copper Mace", "Blacksmithing"], ["Brown Linen Shirt", "Tailoring"]], 0, false, true, true,
-        "Shared list. Crafts you change here are not saved. 3 recipes in the link were not found."]);
+        "Crafts you change here are not saved. 3 recipes in the link were not found."]);
     await click("#listbox .recipe", 0);
     await typeCrafts("#listbox input.crafts", 2, "4");
     await key("Delete", "Delete", 46);
@@ -1798,9 +1798,13 @@ async function main() {
     eq("shared view: a crafts edit in the detail updates the row and still leaves the own list untouched", [await rowCrafts(), await stored()], [["1", "2", "4"], ownText]);
     // A v2 link: the rows start with the crafts of the link (Copper Bracers 2663, Copper Mace 3319, Brown Linen Shirt 2385)
     await sharedPage(own, "AKIlrQTnB6EKBw");
-    eq("shared view of a v2 link: the rows show the crafts of the link, the own list is untouched", [await rowCrafts(), await stored()], [["999", "7", "1"], ownText]);
+    eq("shared view of a v2 link: the rows show the crafts of the link, the note has no not-found part, the note and its buttons have the font size of Copy link and Clear, Overwrite and Add shown, the own list is untouched",
+      [await rowCrafts(), await ev(`document.getElementById('sharemsg').textContent`),
+        await ev(`['sharemsg', 'saveshared', 'addshared', 'copylink', 'clear'].map((id) => getComputedStyle(document.getElementById(id)).fontSize)`),
+        await ev(`[document.getElementById('saveshared').textContent, document.getElementById('addshared').textContent]`), await stored()],
+      [["999", "7", "1"], "Crafts you change here are not saved.", ["15px", "15px", "15px", "15px", "15px"], ["Overwrite my list", "Add to my list"], ownText]);
     await click("#saveshared");
-    eq("Save as my list of a v2 link stores the crafts of the link", JSON.parse(await stored()), { 2385: 1, 2663: 999, 3319: 7 });
+    eq("Overwrite my list of a v2 link stores the crafts of the link", JSON.parse(await stored()), { 2385: 1, 2663: 999, 3319: 7 });
     await sharedPage(own, "AKIlrQTnB6EKBw");
     await click("#addshared");
     eq("Add to my list of a v2 link keeps the own crafts of a recipe in both lists, adds the others with the crafts of the link",
@@ -1817,7 +1821,7 @@ async function main() {
     } finally {
       await ev(`Storage.prototype.setItem = window.__setItem`);
     }
-    eq("shared view: a refused write shows Add failed or Save failed and stays in the shared view", [addFailed, saveFailed, await stored()], [["Add failed", "?l=0RKWApAF", 0], "Save failed", ownText]);
+    eq("shared view: a refused write shows Add failed or Overwrite failed and stays in the shared view", [addFailed, saveFailed, await stored()], [["Add failed", "?l=0RKWApAF", 0], "Overwrite failed", ownText]);
     await click("#addshared");
     eq("Add to my list: adds the shared IDs with their shown crafts, keeps the own entries and their crafts, drops ?l=, switches to the own view",
       [JSON.parse(await stored()), await ev(`location.search`), await shown("#listbox .rremove"), await vis("sharebar"), await vis("listtools")],
@@ -1825,12 +1829,12 @@ async function main() {
     await sharedPage(own, "0RKWApAF");
     await typeCrafts("#listbox input.crafts", 1, "7");
     await click("#saveshared");
-    eq("Save as my list: replaces the own list with the shared IDs and the shown crafts, drops ?l=, switches to the own view",
+    eq("Overwrite my list: replaces the own list with the shared IDs and the shown crafts, drops ?l=, switches to the own view",
       [JSON.parse(await stored()), await ev(`location.search`), (await lrows()).length, await shown("#listbox .rremove")], [{ 2385: 1, 2663: 1, 3319: 7 }, "", 3, 3]);
     await sharedPage({ 2385: 2 }, "zz!");
     eq("shared view with only a bad code: no rows, the note, no Save or Add, the short empty message (not the steps), the own list untouched",
       [await lrows(), await vis("saveshared"), await vis("addshared"), await ev(`document.getElementById('sharemsg').textContent`), await ev(`document.getElementById('listmsg').textContent`), await stored()],
-      [[], false, false, "Shared list. Crafts you change here are not saved. 1 recipe in the link was not found.", "No recipes in this link. Back to the recipes", '{"2385":2}']);
+      [[], false, false, "Crafts you change here are not saved. 1 recipe in the link was not found.", "No recipes in this link. Back to the recipes", '{"2385":2}']);
     // Phone: a tap opens the detail, Back returns to the list
     await listPage({ 3319: 1, 2663: 1 });
     await metrics(375, 740, true);
