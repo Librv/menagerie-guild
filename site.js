@@ -279,12 +279,12 @@ function copyButton() {
 
 const addLabel = () => "Add " + selection.size + " to list";
 
-// The "List (n)" link in the top bar: shown while the list has IDs.
+// The "My consume list (n)" link in the top bar: shown while the list has IDs.
 function updateListLink() {
   const n = Object.keys(listRead()).length;
   const a = $("listlink");
   a.hidden = n === 0;
-  a.textContent = "List (" + n + ")";
+  a.textContent = "My consume list (" + n + ")";
 }
 
 // The button that adds the ticked recipes to the list. For 2 s after a click it

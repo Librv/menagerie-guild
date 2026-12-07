@@ -1272,9 +1272,9 @@ async function main() {
   await ev(`localStorage.removeItem('mng.list.v1'); window.dispatchEvent(new StorageEvent('storage', { key: 'mng.list.v1' }))`);
   eq("3 ticked, list empty: Add button reads Add 3 to list, no Added link, no List link", [await addBtn(), await addedLink(), await listLink()], ["Add 3 to list", null, null]);
   await click("#detail .seladd button");
-  eq("Add stores the 3 IDs with 1 craft, shows the Added link to list.html, the ticks stay, the top bar shows List (3)",
+  eq("Add stores the 3 IDs with 1 craft, shows the Added link to list.html, the ticks stay, the top bar shows My consume list (3)",
     [await storedList(), await addedLink(), await addBtn(), (await ticked()).length, await listLink()],
-    [{ [idSword]: 1, [idMace]: 1, [idBracers]: 1 }, ["Added", "list.html"], null, 3, ["List (3)", "list.html"]]);
+    [{ [idSword]: 1, [idMace]: 1, [idBracers]: 1 }, ["Added", "list.html"], null, 3, ["My consume list (3)", "list.html"]]);
   eq("after Add the focus is on the Added link", await ev(`document.activeElement === document.querySelector('#detail .seladd a')`), true);
   await waitFor(`!document.querySelector('#detail .seladd button').hidden`, "Add button back after Added", 4000);
   eq("after the Added time the Add button is back and has the focus", [await addBtn(), await addedLink(), await ev(`document.activeElement === document.querySelector('#detail .seladd button')`)], ["Add 3 to list", null, true]);
@@ -1289,9 +1289,9 @@ async function main() {
   await ev(`localStorage.removeItem('mng.list.v1'); window.dispatchEvent(new StorageEvent('storage', { key: 'mng.list.v1' }))`);
   eq("a storage event with an empty list hides the List link", await listLink(), null);
   await ev(`localStorage.setItem('mng.list.v1', JSON.stringify({ '5': 2, '6': 1 })); window.dispatchEvent(new StorageEvent('storage', { key: 'mng.list.v1' }))`);
-  eq("a storage event with 2 IDs shows List (2)", await listLink(), ["List (2)", "list.html"]);
+  eq("a storage event with 2 IDs shows My consume list (2)", await listLink(), ["My consume list (2)", "list.html"]);
   await ev(`window.dispatchEvent(new StorageEvent('storage', { key: null }))`);
-  eq("a storage event with key null re-reads the list (cleared by another tab): List (2) stays while 2 IDs exist", await listLink(), ["List (2)", "list.html"]);
+  eq("a storage event with key null re-reads the list (cleared by another tab): My consume list (2) stays while 2 IDs exist", await listLink(), ["My consume list (2)", "list.html"]);
   await ev(`localStorage.clear(); window.dispatchEvent(new StorageEvent('storage', { key: null }))`);
   eq("a storage event with key null after localStorage.clear hides the List link", await listLink(), null);
   // A failed write: the button says Add failed for 2 s and shows no Added link
