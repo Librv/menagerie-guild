@@ -1294,6 +1294,18 @@ async function main() {
   eq("a storage event with key null re-reads the list (cleared by another tab): My consume list (2) stays while 2 IDs exist", await listLink(), ["My consume list (2)", "list.html"]);
   await ev(`localStorage.clear(); window.dispatchEvent(new StorageEvent('storage', { key: null }))`);
   eq("a storage event with key null after localStorage.clear hides the List link", await listLink(), null);
+  // Phones: the header with the longest link text (123 entries) has no overflow
+  await ev(`localStorage.setItem('mng.list.v1', JSON.stringify(Object.fromEntries(Array.from({ length: 123 }, (_, i) => [i + 1, 1])))); window.dispatchEvent(new StorageEvent('storage', { key: 'mng.list.v1' }))`);
+  for (const [w, h] of [[375, 740], [320, 640]]) {
+    await metrics(w, h, true);
+    await waitFor(`innerWidth === ${w}`, "phone size " + w);
+    const g = await ev(`(() => { const hd = document.querySelector('header'), hr = hd.getBoundingClientRect(), a = document.getElementById('listlink').getBoundingClientRect(), t = hd.querySelector('h1').getBoundingClientRect(); return { sw: document.documentElement.scrollWidth, iw: innerWidth, fit: hd.scrollWidth <= hd.clientWidth && [...hd.children].every((c) => c.hidden || c.getBoundingClientRect().right <= hr.right + 0.5), apart: a.top >= t.bottom - 0.5 || a.left >= t.right - 0.5, text: document.getElementById('listlink').textContent }; })()`);
+    check(`${w}x${h}: main page header with "My consume list (123)" fits, the link does not overlap the title, no horizontal scroll`,
+      g.fit && g.apart && g.sw <= g.iw && g.text === "My consume list (123)", g);
+  }
+  await S("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
+  await waitFor(`innerWidth === 1280`, "desktop size");
+  await ev(`localStorage.clear(); window.dispatchEvent(new StorageEvent('storage', { key: null }))`);
   // A failed write: the button says Add failed for 2 s and shows no Added link
   await waitFor(`!document.querySelector('#detail .seladd button').hidden`, "Add button back after Added", 4000);
   await ev(`window.__setItem = Storage.prototype.setItem; Storage.prototype.setItem = () => { throw new Error('quota'); }`);
@@ -1538,7 +1550,7 @@ async function main() {
   // The list page: rows for the stored IDs, detail, remove, Clear, phone
   {
     const LK = "mng.list.v1";
-    const lrows = () => ev(`[...document.querySelectorAll('#listbox .lrow')].map(r => [r.querySelector('.rname').textContent, r.querySelector('.rprof').textContent])`);
+    const lrows = () => ev(`[...document.querySelectorAll('#listbox .lrow')].map(r => [r.querySelector('.rname').textContent, r.closest('.rgroup').querySelector('.catname').textContent])`);
     const stored = () => ev(`localStorage.getItem('${LK}')`);
     const listPage = async (list) => {
       await S("Page.navigate", { url: origin + "/index.html" });
@@ -1548,15 +1560,15 @@ async function main() {
     };
     await listPage({ 3319: 1, 2663: 2, 2385: 1, 424242: 1 });
     eq("list page: a row per known ID (name order, profession), the unknown ID is skipped", await lrows(),
-      [["Brown Linen Shirt", "Tailoring"], ["Copper Bracers", "Blacksmithing"], ["Copper Mace", "Blacksmithing"]]);
-    await click("#listbox .recipe", 1);
+      [["Copper Bracers", "Blacksmithing"], ["Copper Mace", "Blacksmithing"], ["Brown Linen Shirt", "Tailoring"]]);
+    await click("#listbox .recipe", 0);
     const lpDetail = await detailText();
     check("list page: selecting a row shows its title, an ID line without tick or Add, reagents and known by",
       (await detailName()) === "Copper Bracers" && lpDetail.includes("ID 2663") && lpDetail.includes("12x Item 2840") && lpDetail.includes("Known by:")
         && (await ev(`document.querySelectorAll('#detail .idsel, #detail .seladd').length`)) === 0, lpDetail);
     await click('#listbox .rremove[aria-label="Remove Copper Bracers"]');
     eq("list page: [x] removes the row and the stored ID", [await lrows(), JSON.parse(await stored())],
-      [[["Brown Linen Shirt", "Tailoring"], ["Copper Mace", "Blacksmithing"]], { 3319: 1, 2385: 1, 424242: 1 }]);
+      [[["Copper Mace", "Blacksmithing"], ["Brown Linen Shirt", "Tailoring"]], { 3319: 1, 2385: 1, 424242: 1 }]);
     await S("Page.navigate", { url: origin + "/list.html" });
     await waitFor(`document.querySelector('#listbox .lrow')`, "list page after reload");
     eq("list page: a reload keeps the list", (await lrows()).length, 2);
@@ -1569,7 +1581,7 @@ async function main() {
     eq("index page: no List link after Clear", await ev(`getComputedStyle(document.getElementById('listlink')).display`), "none");
     // Storage event from another tab: the rows follow, the detail of a kept selection stays
     await listPage({ 3319: 1, 2663: 1, 2385: 1 });
-    await click("#listbox .recipe", 1);
+    await click("#listbox .recipe", 0);
     await ev(`window.__dname = document.querySelector('#detail .dname')`);
     const fromOtherTab = (list) => ev(`localStorage.setItem('${LK}', ${JSON.stringify(JSON.stringify(list))}); window.dispatchEvent(new StorageEvent('storage', { key: '${LK}' }))`);
     const sameDetail = () => ev(`window.__dname === document.querySelector('#detail .dname')`);
@@ -1592,13 +1604,60 @@ async function main() {
       seq.push(await cur());
     }
     eq("list page: ArrowDown/ArrowUp/Home/End move the selection and stop at the ends", seq,
-      ["Copper Bracers", "Copper Mace", "Copper Mace", "Brown Linen Shirt", "Copper Mace", "Copper Bracers", "Brown Linen Shirt", "Brown Linen Shirt"]);
+      ["Copper Mace", "Brown Linen Shirt", "Brown Linen Shirt", "Copper Bracers", "Brown Linen Shirt", "Copper Mace", "Copper Bracers", "Copper Bracers"]);
     eq("list page: the Tab stops are the selected row, its crafts input and its [x]",
       await ev(`[...document.querySelectorAll('#listbox [tabindex="0"]')].map(e => e.className)`), ["recipe", "crafts", "rremove"]);
     await key("Delete", "Delete", 46);
     eq("list page: Delete on the focused row removes it, the focus stays on a selected row",
       [await names2(), JSON.parse(await stored()), await ev(`document.activeElement.getAttribute('aria-current')`), await cur()],
-      [["Copper Bracers", "Copper Mace"], { 2663: 1, 3319: 1 }, "true", "Copper Bracers"]);
+      [["Copper Mace", "Brown Linen Shirt"], { 3319: 1, 2385: 1 }, "true", "Copper Mace"]);
+    // Groups: professions by name, recipes by name, a count in each header; folding hides the rows
+    const FK = "mng.listfolds.v1";
+    await listPage({ 3319: 1, 2663: 1, 2385: 1, 7623: 1 });
+    const groups = () => ev(`[...document.querySelectorAll('#listbox .rgroup')].map(g => [g.querySelector('.catname').textContent, g.querySelector('.catcount').textContent, g.querySelector('.cathead').getAttribute('aria-expanded'), [...g.querySelectorAll('.rname')].map(n => n.textContent)])`);
+    const shownRows = () => ev(`[...document.querySelectorAll('#listbox .recipe')].filter(r => r.getClientRects().length).map(r => r.querySelector('.rname').textContent)`);
+    const foldsStored = () => ev(`localStorage.getItem('${FK}')`);
+    const bsId = await ev(`document.querySelector('#listbox .rgroup').dataset.prof`);
+    eq("list page: groups by profession name, recipes by name inside, a count in each header, all open",
+      await groups(), [["Blacksmithing", "2", "true", ["Copper Bracers", "Copper Mace"]], ["Tailoring", "2", "true", ["Brown Linen Robe", "Brown Linen Shirt"]]]);
+    await click("#listbox .cathead", 0);
+    eq("list page: folding a profession hides its rows, keeps the selection and detail, and stores the fold",
+      [await shownRows(), (await groups())[0][2], await detailName(), JSON.parse(await foldsStored())], [["Brown Linen Robe", "Brown Linen Shirt"], "false", "Copper Bracers", [bsId]]);
+    await S("Page.navigate", { url: origin + "/list.html" });
+    await waitFor(`document.querySelector('#listbox .lrow')`, "list page after reload");
+    eq("list page: a reload keeps the fold and selects the first shown row", [await shownRows(), await cur()], [["Brown Linen Robe", "Brown Linen Shirt"], "Brown Linen Robe"]);
+    await ev(`localStorage.setItem('${FK}', '{"a":1}')`);
+    await S("Page.navigate", { url: origin + "/list.html" });
+    await waitFor(`document.querySelector('#listbox .lrow')`, "list page after bad folds");
+    eq("list page: bad stored folds leave everything open", (await shownRows()).length, 4);
+    // Arrow keys skip the rows of a folded group, also from a selected row inside it
+    await click("#listbox .cathead", 0);
+    await ev(`document.querySelector('#listbox .cathead').focus()`);
+    const arrows = [];
+    for (const [k, vk] of [["ArrowDown", 40], ["ArrowUp", 38], ["End", 35], ["Home", 36]]) {
+      await key(k, k, vk);
+      arrows.push(await cur());
+    }
+    eq("list page: arrows, Home and End move over shown rows only (the selected row is in the folded group)",
+      arrows, ["Brown Linen Robe", "Brown Linen Robe", "Brown Linen Shirt", "Brown Linen Robe"]);
+    // Delete on the last shown row before a folded group: the selection stays on a shown row, with focus
+    const tailorId = await ev(`document.querySelectorAll('#listbox .rgroup')[1].dataset.prof`);
+    await ev(`localStorage.setItem('${FK}', ${JSON.stringify(JSON.stringify([tailorId]))})`);
+    await listPage({ 3319: 1, 2663: 1, 2385: 1, 7623: 1 });
+    await click("#listbox .recipe", 1);
+    await key("Delete", "Delete", 46);
+    eq("list page: Delete before a folded group selects the shown row above, focus stays on it",
+      [await shownRows(), await cur(), await ev(`document.activeElement.getAttribute('aria-current')`)], [["Copper Bracers"], "Copper Bracers", "true"]);
+    // The shared view starts open, whatever is stored, and a fold there writes nothing
+    const foldsBefore = await foldsStored();
+    await S("Page.navigate", { url: origin + "/list.html?l=0RKWApAFyOo8AYCS9AE" });
+    await waitFor(`document.querySelector('#listbox .lrow')`, "shared page");
+    const sharedOpen = (await groups()).map((g) => g[2]);
+    await click("#listbox .cathead", 0);
+    eq("shared view: every profession starts open, a fold hides the rows and writes no fold",
+      [sharedOpen, await shownRows(), await foldsStored()], [["true", "true"], ["Brown Linen Shirt"], foldsBefore]);
+    await ev(`localStorage.removeItem('${FK}')`);
+
     // Crafts: Shirt (2 Bolt) x1, Robe (3 Bolt, 1 Thread, incomplete) x2, Bracers (6 Item 2840) x3
     await listPage({ 2385: 1, 7623: 2, 2663: 3 });
     const typeCrafts = (sel, nth, v) => ev(`(() => { const i = document.querySelectorAll(${JSON.stringify(sel)})[${nth}]; i.value = ${JSON.stringify(v)}; i.dispatchEvent(new Event('change', { bubbles: true })); })()`);
@@ -1608,17 +1667,17 @@ async function main() {
     const reagentLines = () => ev(`[...document.querySelectorAll('#detail .reagent')].map(e => e.textContent)`);
     eq("list page: totals sum a shared reagent across recipes times crafts, sorted by name, with the incomplete note",
       [await totalsLines(), await ev(`document.getElementById('totals').innerText.includes('Some reagents are unknown')`), await rowCrafts()],
-      [["8x Bolt of Linen Cloth", "2x Coarse Thread", "18x Item 2840"], true, ["2", "1", "3"]]);
-    await click("#listbox .recipe", 0);
+      [["8x Bolt of Linen Cloth", "2x Coarse Thread", "18x Item 2840"], true, ["3", "2", "1"]]);
+    await click("#listbox .recipe", 1);
     eq("list page: the detail shows the crafts and the per-craft counts times crafts", [await detailCrafts(), await reagentLines()], ["2", ["6x Bolt of Linen Cloth", "2x Coarse Thread"]]);
-    await typeCrafts("#listbox input.crafts", 0, "5");
+    await typeCrafts("#listbox input.crafts", 1, "5");
     eq("list page: a crafts change in the row updates the detail, the totals and the stored list",
       [await detailCrafts(), await reagentLines(), await totalsLines(), JSON.parse(await stored())],
       ["5", ["15x Bolt of Linen Cloth", "5x Coarse Thread"], ["17x Bolt of Linen Cloth", "5x Coarse Thread", "18x Item 2840"], { 2385: 1, 7623: 5, 2663: 3 }]);
     await typeCrafts("#detail input.crafts", 0, "4");
     eq("list page: a crafts change in the detail updates the row, the detail counts, the totals and the stored list",
       [await rowCrafts(), await reagentLines(), await totalsLines(), JSON.parse(await stored())],
-      [["4", "1", "3"], ["12x Bolt of Linen Cloth", "4x Coarse Thread"], ["14x Bolt of Linen Cloth", "4x Coarse Thread", "18x Item 2840"], { 2385: 1, 7623: 4, 2663: 3 }]);
+      [["3", "4", "1"], ["12x Bolt of Linen Cloth", "4x Coarse Thread"], ["14x Bolt of Linen Cloth", "4x Coarse Thread", "18x Item 2840"], { 2385: 1, 7623: 4, 2663: 3 }]);
     await ev(`(() => { const d = document.querySelector('#detail'); window.__back = d.querySelector('.backbtn'); window.__copy = d.querySelector('.idcopy'); window.__copy.focus(); })()`);
     await typeCrafts("#detail input.crafts", 0, "6");
     eq("list page: a crafts change in the detail keeps the Back and Copy buttons and the focus (a tap on them is not lost)",
@@ -1626,14 +1685,14 @@ async function main() {
     const invalid = [];
     const badValues = ["", "0", "1000", "2.5", "-3", "1e2"];
     for (const bad of badValues) {
-      await typeCrafts("#listbox input.crafts", 0, bad);
+      await typeCrafts("#listbox input.crafts", 1, bad);
       invalid.push([bad, await rowCrafts(), await detailCrafts(), JSON.parse(await stored())[7623]]);
     }
     eq("list page: invalid crafts go back to the last valid value ([value, rows, detail, stored])",
-      invalid, badValues.map((bad) => [bad, ["6", "1", "3"], "6", 6]));
-    await typeCrafts("#listbox input.crafts", 0, "999");
+      invalid, badValues.map((bad) => [bad, ["3", "6", "1"], "6", 6]));
+    await typeCrafts("#listbox input.crafts", 1, "999");
     eq("list page: 999 is the largest accepted crafts value", JSON.parse(await stored())[7623], 999);
-    await ev(`document.querySelectorAll('#listbox input.crafts')[0].focus()`);
+    await ev(`document.querySelectorAll('#listbox input.crafts')[1].focus()`);
     await key("Delete", "Delete", 46);
     await key("Backspace", "Backspace", 8);
     await key("ArrowDown", "ArrowDown", 40);
@@ -1646,13 +1705,13 @@ async function main() {
       await ev(`[document.activeElement.matches('#totals a'), document.querySelector('#listbox .recipe[aria-current="true"] .rname').textContent]`), [true, "Brown Linen Robe"]);
     await fromOtherTab({ 2385: 1, 7623: 7, 2663: 3 });
     eq("list page: a crafts change from another tab updates the detail counts and the row",
-      [await detailCrafts(), await reagentLines(), await rowCrafts()], ["7", ["21x Bolt of Linen Cloth", "7x Coarse Thread"], ["7", "1", "3"]]);
+      [await detailCrafts(), await reagentLines(), await rowCrafts()], ["7", ["21x Bolt of Linen Cloth", "7x Coarse Thread"], ["3", "7", "1"]]);
     await ev(`window.__setItem = Storage.prototype.setItem; Storage.prototype.setItem = () => { throw new Error('quota'); }`);
-    await typeCrafts("#listbox input.crafts", 0, "8");
+    await typeCrafts("#listbox input.crafts", 1, "8");
     await ev(`Storage.prototype.setItem = window.__setItem`);
     eq("list page: a refused write puts the old crafts back and shows the error",
       [await rowCrafts(), await detailCrafts(), await ev(`document.getElementById('error').textContent`), JSON.parse(await stored())[7623]],
-      [["7", "1", "3"], "7", "Could not save the list", 7]);
+      [["3", "7", "1"], "7", "Could not save the list", 7]);
 
     // Stored data that is not a list of known IDs: no row, nothing injected
     await listPage({ abc: 1, "<img src=x onerror=window.__xss=1>": 1, 2663: "<script>window.__xss=1</script>" });
@@ -1660,7 +1719,7 @@ async function main() {
       [await lrows(), await ev(`document.querySelectorAll('#listbox *').length`), await ev(`typeof window.__xss`), await ev(`document.getElementById('listmsg').textContent.startsWith('Your list is empty')`)], [[], 0, "undefined", true]);
     await listPage({ 2385: 5000, 7623: 0, 2663: 2 });
     eq("list page: stored crafts over the maximum show 999, 0 drops the entry",
-      [await lrows(), await rowCrafts()], [[["Brown Linen Shirt", "Tailoring"], ["Copper Bracers", "Blacksmithing"]], ["999", "2"]]);
+      [await lrows(), await rowCrafts()], [[["Copper Bracers", "Blacksmithing"], ["Brown Linen Shirt", "Tailoring"]], ["2", "999"]]);
     // Share link: encode/decode, Copy link, the shared view, Save and Add
     eq("share code: sorted, the first ID then deltas, varints in URL-safe base64; IDs past 2^31 round trip",
       [await ev(`encodeIds([3319, 2385, 2663, 2385])`), await ev(`decodeIds(encodeIds([2385, 3000000000, 9007199254740991]))`)],
@@ -1692,19 +1751,19 @@ async function main() {
     await sharedPage(own, "0RKWApAFyOo8AYCS9AE");
     eq("shared view: only the shared known recipes, no [x], no Clear, no Copy link, Save and Add shown, the note counts the skipped",
       [await lrows(), await shown("#listbox .rremove"), await vis("listtools"), await vis("saveshared"), await vis("addshared"), await ev(`document.getElementById('sharemsg').textContent`)],
-      [[["Brown Linen Shirt", "Tailoring"], ["Copper Bracers", "Blacksmithing"], ["Copper Mace", "Blacksmithing"]], 0, false, true, true,
+      [[["Copper Bracers", "Blacksmithing"], ["Copper Mace", "Blacksmithing"], ["Brown Linen Shirt", "Tailoring"]], 0, false, true, true,
         "Shared list. Crafts you change here are not saved. 3 recipes in the link were not found."]);
-    await click("#listbox .recipe", 1);
-    await typeCrafts("#listbox input.crafts", 0, "4");
+    await click("#listbox .recipe", 0);
+    await typeCrafts("#listbox input.crafts", 2, "4");
     await key("Delete", "Delete", 46);
     eq("shared view: crafts start at 1, a crafts edit shows in row, detail and totals, Delete removes nothing, the own list is untouched",
       [await rowCrafts(), await detailCrafts(), await totalsLines(), await shown("#listbox .lrow"), await stored()],
-      [["4", "1", "1"], "1", ["8x Bolt of Linen Cloth", "6x Item 2840"], 3, ownText]);
+      [["1", "1", "4"], "1", ["8x Bolt of Linen Cloth", "6x Item 2840"], 3, ownText]);
     await ev(`document.querySelectorAll('#listbox input.crafts')[1].focus()`);
     await typeCrafts("#detail input.crafts", 0, "2");
-    eq("shared view: a crafts edit in the detail updates the row and still leaves the own list untouched", [await rowCrafts(), await stored()], [["4", "2", "1"], ownText]);
+    eq("shared view: a crafts edit in the detail updates the row and still leaves the own list untouched", [await rowCrafts(), await stored()], [["1", "2", "4"], ownText]);
     await sharedPage(own, "0RKWApAF");
-    await typeCrafts("#listbox input.crafts", 0, "4");
+    await typeCrafts("#listbox input.crafts", 2, "4");
     let addFailed, saveFailed;
     await ev(`window.__setItem = Storage.prototype.setItem; Storage.prototype.setItem = () => { throw new Error('quota'); }`);
     try {
@@ -1721,7 +1780,7 @@ async function main() {
       [JSON.parse(await stored()), await ev(`location.search`), await shown("#listbox .rremove"), await vis("sharebar"), await vis("listtools")],
       [{ 2385: 4, 2663: 5, 3319: 1, 7623: 3 }, "", 4, false, true]);
     await sharedPage(own, "0RKWApAF");
-    await typeCrafts("#listbox input.crafts", 2, "7");
+    await typeCrafts("#listbox input.crafts", 1, "7");
     await click("#saveshared");
     eq("Save as my list: replaces the own list with the shared IDs and the shown crafts, drops ?l=, switches to the own view",
       [JSON.parse(await stored()), await ev(`location.search`), (await lrows()).length, await shown("#listbox .rremove")], [{ 2385: 1, 2663: 1, 3319: 7 }, "", 3, 3]);
@@ -1751,12 +1810,12 @@ async function main() {
     await metrics(375, 740, true);
     await waitFor(`innerWidth === 375`, "phone size");
     await listPage({ 3319: 1, 2663: 1, 2385: 1 });
-    await click("#listbox .recipe", 1);
+    await click("#listbox .recipe", 0);
     await click("#detail .backbtn");
     await waitFor(`getComputedStyle(document.getElementById('list')).display !== 'none'`, "list after Back");
     await click('#listbox .rremove[aria-label="Remove Copper Bracers"]');
     eq("375x740: [x] on the selected row keeps the list view, selects the next row, adds no history entry",
-      [await lpView(), await ev(`!!(history.state && history.state.detail)`), await names2(), await detailName()], [[true, false], false, ["Brown Linen Shirt", "Copper Mace"], "Copper Mace"]);
+      [await lpView(), await ev(`!!(history.state && history.state.detail)`), await names2(), await detailName()], [[true, false], false, ["Copper Mace", "Brown Linen Shirt"], "Copper Mace"]);
     // Phone: Copy link and Clear are in the row under the header, as on a desktop
     const toolsGeo = () => ev(`(() => { const t = document.getElementById('listtools').getBoundingClientRect(), h = document.querySelector('header').getBoundingClientRect(), l = document.getElementById('list').getBoundingClientRect(); return [getComputedStyle(document.getElementById('listtools')).display !== 'none', t.top >= h.bottom - 0.5, t.bottom <= l.top + 0.5, t.right <= innerWidth + 0.5]; })()`);
     eq("375x740: Copy link and Clear are shown in a row under the header, above the list", await toolsGeo(), [true, true, true, true]);

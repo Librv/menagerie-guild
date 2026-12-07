@@ -273,8 +273,7 @@ h2.group { margin: 0; padding: 4px 8px; color: var(--gold); font-size: 15px; fon
 .lrow:has(.recipe[aria-current="true"]) { background: var(--selected); }
 .lrow .recipe { display: flex; align-items: center; flex: 1; min-width: 0; width: auto; }
 .lrow .rname { flex: 1 1 auto; min-width: 60px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.rprof { margin-left: auto; padding-left: 8px; color: var(--dim); font-size: 13px; font-weight: 400; white-space: nowrap; }
-.lrow .rprof { flex: 0 100 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.catrows[hidden] { display: none; }
 .rremove { flex: none; border: 0; background: transparent; padding: 0 10px; color: var(--dim); font-size: 18px; line-height: 1; }
 .rremove:hover, .rremove:focus-visible { color: var(--gold); }
 @media (max-width: 700px), (max-height: 500px) {

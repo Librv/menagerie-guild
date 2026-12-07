@@ -7,6 +7,45 @@ let selectedId = null; // recipe ID of the selected row (kept over a render)
 // A shared view (list.html?l=<code>): {crafts: {id: n}, missing: n}, kept in memory only. null: the own list.
 let shared = null;
 
+const LIST_FOLDS_KEY = "mng.listfolds.v1";
+let folded = new Set(); // IDs of the professions whose rows are folded away
+let loadedFolds = false;
+
+// The folded professions of the own list. Absent data or not an array: nothing folded. Storage blocked
+// or bad JSON: `fallback`.
+function loadFolds(fallback = new Set()) {
+  try {
+    const a = JSON.parse(localStorage.getItem(LIST_FOLDS_KEY));
+    return new Set(Array.isArray(a) ? a.map(String) : []);
+  } catch (e) { return fallback; }
+}
+
+function saveFolds() {
+  try { localStorage.setItem(LIST_FOLDS_KEY, JSON.stringify([...folded])); } catch (e) { /* storage blocked: not kept */ }
+}
+
+// Folds or opens a profession. The rows stay built, so the selection and the detail are kept.
+// The shared view keeps the fold in memory only.
+function toggleFold(prof) {
+  if (!shared) folded = loadFolds(folded); // another tab can have changed the folds
+  if (!folded.delete(prof)) folded.add(prof);
+  if (!shared) saveFolds();
+  const open = !folded.has(prof);
+  for (const g of $("listbox").querySelectorAll(".rgroup")) {
+    if (g.dataset.prof !== prof) continue;
+    g.querySelector(".cathead").setAttribute("aria-expanded", open ? "true" : "false");
+    g.querySelector(".catrows").hidden = !open;
+  }
+}
+
+// The index of the nearest row that is shown, from `from` (itself included) in the direction `dir` (1 or -1).
+// -1 when none.
+function shownFrom(from, dir) {
+  const ok = (i) => entries[i] && !folded.has(entries[i].prof);
+  for (let i = from; i >= 0 && i < entries.length; i += dir) if (ok(i)) return i;
+  return -1;
+}
+
 let index = null; // every recipe that data and recipes.json know, by ID; built once, at the first render
 
 // The first profession that has the recipe.
@@ -116,6 +155,30 @@ function removeId(id) {
   save(list);
 }
 
+// A foldable group of the rows start..end-1 of one profession: a header button and the rows.
+function buildGroup(prof, name, start, end) {
+  const open = !folded.has(prof);
+  const group = el("div", "rgroup");
+  group.setAttribute("role", "group");
+  group.dataset.prof = prof;
+  const head = el("button", "cathead");
+  head.type = "button";
+  head.id = "head-" + prof;
+  head.setAttribute("aria-expanded", open ? "true" : "false");
+  head.append(el("span", "arrow", "\u25BE"), el("span", "catname", name), el("span", "catcount", String(end - start)));
+  head.addEventListener("click", () => toggleFold(prof));
+  const line = el("div", "catline");
+  line.appendChild(head);
+  group.setAttribute("aria-labelledby", head.id);
+  const rows = el("div", "catrows");
+  rows.setAttribute("role", "list");
+  rows.setAttribute("aria-labelledby", head.id);
+  rows.hidden = !open;
+  for (let i = start; i < end; i++) rows.appendChild(buildRow(entries[i], i));
+  group.append(line, rows);
+  return group;
+}
+
 function buildRow(item, idx) {
   const { rec } = item;
   const name = rec.name + (rec.r.outputQty > 1 ? " x" + rec.r.outputQty : "");
@@ -126,7 +189,7 @@ function buildRow(item, idx) {
   row.dataset.idx = idx;
   row.setAttribute("aria-current", "false");
   row.tabIndex = -1;
-  row.append(iconFrame("", "small"), el("span", "rname", name), el("span", "rprof", data.professions[item.prof] || ""));
+  row.append(iconFrame("", "small"), el("span", "rname", name));
   row.addEventListener("click", () => {
     select(idx);
     openDetail();
@@ -298,9 +361,19 @@ function render() {
   if (!index) index = buildIndex();
   // An ID that data does not know is skipped.
   entries = Object.keys(viewList()).map((id) => index.get(id)).filter((x) => x);
-  entries.sort((a, b) => byName(a.rec, b.rec));
+  const profName = (p) => data.professions[p] || "";
+  entries.sort((a, b) => profName(a.prof).localeCompare(profName(b.prof)) || byName(a.rec, b.rec));
+  if (!loadedFolds) {
+    loadedFolds = true;
+    if (!shared) folded = loadFolds();
+  }
   box.textContent = "";
-  entries.forEach((item, i) => box.appendChild(buildRow(item, i)));
+  for (let i = 0; i < entries.length;) {
+    let end = i;
+    while (end < entries.length && entries[end].prof === entries[i].prof) end++;
+    box.appendChild(buildGroup(entries[i].prof, profName(entries[i].prof), i, end));
+    i = end;
+  }
   box.hidden = !entries.length;
   const msg = $("listmsg");
   msg.textContent = "";
@@ -322,8 +395,16 @@ function render() {
   $("status").textContent = entries.length === 1 ? "1 recipe" : entries.length ? entries.length + " recipes" : "No recipes";
   const at = selectedId === null ? -1 : entries.findIndex((x) => String(x.rec.id) === selectedId);
   if (at < 0) leaveDetail();
-  // The selected row is gone: the row now at its place, or the last one. A selected row that stays keeps its detail.
-  select(at >= 0 ? at : entries.length ? Math.min(Math.max(previous, 0), entries.length - 1) : -1, hadFocus, false, at >= 0 && craftsOf(selectedId) === shownCrafts);
+  // The selected row is gone (or none was selected): the shown row now at its place, else the shown row
+  // before it, else that place even when folded. A selected row that stays keeps its detail.
+  let idx = at;
+  if (at < 0 && entries.length) {
+    const near = Math.min(Math.max(previous, 0), entries.length - 1);
+    idx = shownFrom(near, 1);
+    if (idx < 0) idx = shownFrom(near, -1);
+    if (idx < 0) idx = near;
+  }
+  select(idx, hadFocus, false, at >= 0 && craftsOf(selectedId) === shownCrafts);
   renderTotals();
 }
 
@@ -336,6 +417,7 @@ function showError(msg) {
 // Leaves the shared view for the own list (the link's ?l= goes from the address).
 function leaveShared() {
   shared = null;
+  folded = loadFolds();
   history.replaceState(history.state, "", location.pathname);
   showList();
 }
@@ -360,7 +442,11 @@ async function init() {
   copyWithFeedback($("copylink"), shareUrl, () => "Copy link");
   sharedButton($("saveshared"), "Save as my list", "Save failed", (own, crafts) => ({ ...crafts }));
   sharedButton($("addshared"), "Add to my list", "Add failed", (own, crafts) => ({ ...crafts, ...own }));
-  window.addEventListener("storage", (e) => { if (!shared && (e.key === LIST_KEY || e.key === null)) showList(); });
+  window.addEventListener("storage", (e) => {
+    if (shared) return;
+    if (e.key === LIST_FOLDS_KEY || e.key === null) folded = loadFolds();
+    if (e.key === LIST_KEY || e.key === LIST_FOLDS_KEY || e.key === null) showList();
+  });
   $("list").addEventListener("keydown", (e) => {
     if (!e.target.closest?.(".listscroll")) return; // the totals links keep their keys
     if (e.target.closest?.(".rremove, .crafts")) return; // their keys are their own
@@ -374,12 +460,14 @@ async function init() {
     if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key)) return;
     e.preventDefault();
     if (!entries.length) return;
-    const last = entries.length - 1;
+    // Only rows that are shown count. A selected row in a folded group: go on from its place.
+    const inFolded = entries[selected] && folded.has(entries[selected].prof);
     let next;
-    if (e.key === "Home") next = 0;
-    else if (e.key === "End") next = last;
-    else next = Math.max(0, Math.min(last, selected + (e.key === "ArrowDown" ? 1 : -1)));
-    select(next, true, true);
+    if (e.key === "Home") next = shownFrom(0, 1);
+    else if (e.key === "End") next = shownFrom(entries.length - 1, -1);
+    else if (e.key === "ArrowDown") next = shownFrom(selected + (inFolded ? 0 : 1), 1);
+    else next = shownFrom(selected - (inFolded ? 0 : 1), -1);
+    if (next >= 0) select(next, true, true);
   });
   $("listmsg").textContent = "Loading...";
   $("listmsg").hidden = false;
