@@ -279,11 +279,10 @@ function copyButton() {
 
 const addLabel = () => "Add selected " + selection.size + " to list";
 
-// The "My craftable consume list (n)" link in the top bar: shown while the list has IDs.
+// The "My craftable consume list (n)" link in the top bar, also while the list is empty.
 function updateListLink() {
   const n = Object.keys(listRead()).length;
   const a = $("listlink");
-  a.hidden = n === 0;
   a.textContent = "My craftable consume list (" + n + ")";
 }
 

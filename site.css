@@ -254,6 +254,8 @@ h2.group { margin: 0; padding: 4px 8px; color: var(--gold); font-size: 15px; fon
 @media (max-height: 500px) {
   #app { padding: 8px 12px 2px; gap: 2px; }
   h1 { font-size: 16px; }
+  /* The 40px tap target of the list link reaches into the padding: the header keeps the height of the h1. */
+  .listlink:not([hidden]) { margin-block: -9px; }
   .tabs { margin-top: 2px; }
   .toprow { grid-template-columns: auto 1fr auto; grid-template-rows: auto; align-items: center; margin-top: 0; }
   .searchopts { grid-column: 1; grid-row: 1; flex-direction: column; align-self: center; gap: 0; }

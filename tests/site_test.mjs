@@ -1270,7 +1270,7 @@ async function main() {
   await waitFor(`!document.querySelector('#detail .seladd button').hidden`, "Add button back after Added", 4000);
   await setSearch("");
   await ev(`localStorage.removeItem('mng.list.v1'); window.dispatchEvent(new StorageEvent('storage', { key: 'mng.list.v1' }))`);
-  eq("3 ticked, list empty: Add button reads Add selected 3 to list, no Added link, no List link", [await addBtn(), await addedLink(), await listLink()], ["Add selected 3 to list", null, null]);
+  eq("3 ticked, list empty: Add button reads Add selected 3 to list, no Added link, the list link shows (0)", [await addBtn(), await addedLink(), await listLink()], ["Add selected 3 to list", null, ["My craftable consume list (0)", "list.html"]]);
   await click("#detail .seladd button");
   eq("Add stores the 3 IDs with 1 craft, shows the Added link to list.html, the ticks stay, the top bar shows My craftable consume list (3)",
     [await storedList(), await addedLink(), await addBtn(), (await ticked()).length, await listLink()],
@@ -1287,13 +1287,13 @@ async function main() {
   await click("#detail .seladd button");
   eq("a malformed stored list reads as empty: Add replaces it", await storedList(), { [idSword]: 1, [idMace]: 1, [idBracers]: 1 });
   await ev(`localStorage.removeItem('mng.list.v1'); window.dispatchEvent(new StorageEvent('storage', { key: 'mng.list.v1' }))`);
-  eq("a storage event with an empty list hides the List link", await listLink(), null);
+  eq("a storage event with an empty list keeps the list link with (0)", await listLink(), ["My craftable consume list (0)", "list.html"]);
   await ev(`localStorage.setItem('mng.list.v1', JSON.stringify({ '5': 2, '6': 1 })); window.dispatchEvent(new StorageEvent('storage', { key: 'mng.list.v1' }))`);
   eq("a storage event with 2 IDs shows My craftable consume list (2)", await listLink(), ["My craftable consume list (2)", "list.html"]);
   await ev(`window.dispatchEvent(new StorageEvent('storage', { key: null }))`);
   eq("a storage event with key null re-reads the list (cleared by another tab): My craftable consume list (2) stays while 2 IDs exist", await listLink(), ["My craftable consume list (2)", "list.html"]);
   await ev(`localStorage.clear(); window.dispatchEvent(new StorageEvent('storage', { key: null }))`);
-  eq("a storage event with key null after localStorage.clear hides the List link", await listLink(), null);
+  eq("a storage event with key null after localStorage.clear shows the list link with (0)", await listLink(), ["My craftable consume list (0)", "list.html"]);
   // Phones: the header with the longest link text (123 entries) has no overflow
   await ev(`localStorage.setItem('mng.list.v1', JSON.stringify(Object.fromEntries(Array.from({ length: 123 }, (_, i) => [i + 1, 1])))); window.dispatchEvent(new StorageEvent('storage', { key: 'mng.list.v1' }))`);
   for (const [w, h] of [[375, 740], [320, 640]]) {
@@ -1310,7 +1310,7 @@ async function main() {
   await waitFor(`!document.querySelector('#detail .seladd button').hidden`, "Add button back after Added", 4000);
   await ev(`window.__setItem = Storage.prototype.setItem; Storage.prototype.setItem = () => { throw new Error('quota'); }`);
   await click("#detail .seladd button");
-  eq("a failed write shows Add failed on the button and no Added link", [await addBtn(), await addedLink(), await listLink()], ["Add failed", null, null]);
+  eq("a failed write shows Add failed on the button and no Added link", [await addBtn(), await addedLink(), await listLink()], ["Add failed", null, ["My craftable consume list (0)", "list.html"]]);
   await ev(`Storage.prototype.setItem = window.__setItem`);
   await waitFor(`document.querySelector('#detail .seladd button').textContent === 'Add selected 3 to list'`, "Add label back after Add failed", 4000);
   // Stored values that are not a valid list read as dropped entries
@@ -1581,8 +1581,8 @@ async function main() {
       [await lrows(), JSON.parse(await stored()), await ev(`document.getElementById('listmsg').textContent`), await ev(`document.querySelector('#listmsg a').getAttribute('href')`), await ev(`document.getElementById('listtools').hidden`)],
       [[], {}, "Your list is empty. Back to the recipes", "index.html", true]);
     await S("Page.navigate", { url: origin + "/index.html" });
-    await waitFor(`document.getElementById('listlink')`, "index page after Clear");
-    eq("index page: no List link after Clear", await ev(`getComputedStyle(document.getElementById('listlink')).display`), "none");
+    await waitFor(`document.getElementById('listlink').textContent.endsWith('(0)')`, "index page after Clear");
+    eq("index page: the list link shows (0) after Clear", await ev(`getComputedStyle(document.getElementById('listlink')).display !== 'none'`), true);
     // Storage event from another tab: the rows follow, the detail of a kept selection stays
     await listPage({ 3319: 1, 2663: 1, 2385: 1 });
     await click("#listbox .recipe", 0);
