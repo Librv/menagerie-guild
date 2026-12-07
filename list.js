@@ -84,51 +84,86 @@ function viewWrite(list) {
 // A binary string as URL-safe base64 without padding.
 const base64url = (bin) => btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 
-// The share code of IDs: sorted, the first ID then the deltas, each as a varint (7 bits a byte,
-// low bits first, the high bit set on all bytes but the last), all bytes in URL-safe base64.
-function encodeIds(ids) {
-  const sorted = [...new Set(ids.map(Number))].sort((a, b) => a - b);
-  let bin = "";
-  sorted.forEach((n, i) => {
-    let d = i ? n - sorted[i - 1] : n;
-    for (; d >= 128; d = Math.floor(d / 128)) bin += String.fromCharCode((d % 128) | 128);
-    bin += String.fromCharCode(d);
+// The share code of a list, all bytes in URL-safe base64. Numbers are varints (7 bits a byte, low bits
+// first, the high bit set on all bytes but the last). The IDs are sorted.
+// - Version 2 (written): a 0 byte, then for each recipe the varint (delta * 2 + 1 when the crafts are
+//   more than 1, else delta * 2), and after a +1 the crafts as a varint. The delta of the first
+//   recipe is its ID.
+// - Version 1 (read only, the links of 1.12.0 to 1.12.2): the deltas only, crafts 1. Its first byte is
+//   never 0, because a delta of 0 is bad.
+function encodeList(pairs) {
+  const crafts = new Map(pairs.map(([id, n]) => [Number(id), n]));
+  const sorted = [...crafts.keys()].sort((a, b) => a - b);
+  let bin = "\0";
+  const put = (v) => {
+    for (; v >= 128; v = Math.floor(v / 128)) bin += String.fromCharCode((v % 128) | 128);
+    bin += String.fromCharCode(v);
+  };
+  sorted.forEach((id, i) => {
+    const n = crafts.get(id);
+    put((i ? id - sorted[i - 1] : id) * 2 + (n > 1 ? 1 : 0));
+    if (n > 1) put(n);
   });
   return base64url(bin);
 }
 
-// The IDs of a share code and the number of varints that were skipped. A code that is not canonical
-// URL-safe base64 is skipped as one. A varint is skipped when it is cut off at the end, has extra
-// zero bytes, is past Number.MAX_SAFE_INTEGER or does not move the ID up.
-function decodeIds(code) {
+// The varints of a binary string from `from` on: a number, or null for a bad varint (extra zero bytes,
+// past Number.MAX_SAFE_INTEGER, cut off at the end).
+function readVarints(bin, from) {
+  const out = [];
+  let v = 0, scale = 1, len = 0;
+  for (let i = from; i < bin.length; i++) {
+    const b = bin.charCodeAt(i);
+    v += (b & 127) * scale;
+    scale *= 128;
+    len++;
+    if (b & 128) continue;
+    out.push((len > 1 && b === 0) || !Number.isSafeInteger(v) ? null : v);
+    v = 0;
+    scale = 1;
+    len = 0;
+  }
+  if (len) out.push(null);
+  return out;
+}
+
+// The [ID, crafts] pairs of a share code and the number of parts that were skipped. A code that is not
+// canonical URL-safe base64 is skipped as one. A recipe is skipped when a varint of it is bad, its delta
+// does not move the ID up, its ID is past Number.MAX_SAFE_INTEGER, or its crafts are below 2 after a +1.
+// Crafts over LIST_MAX_CRAFTS read as LIST_MAX_CRAFTS, as in the stored list.
+function decodeList(code) {
   code = code.replace(/\.$/, ""); // a chat client can add a "." at the end of a link
   let bin = null;
   try {
     if (/^[A-Za-z0-9_-]+$/.test(code)) bin = atob(code.replace(/-/g, "+").replace(/_/g, "/"));
   } catch { /* not base64 */ }
-  if (bin === null || base64url(bin) !== code) return { ids: [], bad: 1 };
-  const ids = [];
-  let bad = 0, prev = 0, d = 0, scale = 1, len = 0;
-  for (let i = 0; i < bin.length; i++) {
-    const b = bin.charCodeAt(i);
-    d += (b & 127) * scale;
-    scale *= 128;
-    len++;
-    if (b & 128) continue;
-    const id = prev + d;
-    if (d < 1 || (len > 1 && b === 0) || !Number.isSafeInteger(d) || !Number.isSafeInteger(id)) bad++;
-    else ids.push(prev = id);
-    d = 0;
-    scale = 1;
-    len = 0;
+  if (bin === null || base64url(bin) !== code) return { items: [], bad: 1 };
+  const v2 = bin.charCodeAt(0) === 0;
+  const vals = readVarints(bin, v2 ? 1 : 0);
+  const items = [];
+  let bad = 0, prev = 0;
+  for (let k = 0; k < vals.length; k++) {
+    let d = vals[k], n = 1;
+    if (d !== null && v2) {
+      const more = d % 2 === 1;
+      d = Math.floor(d / 2);
+      if (more) {
+        n = ++k < vals.length ? vals[k] : null;
+        if (n === null || n < 2) { bad++; continue; }
+        n = Math.min(n, LIST_MAX_CRAFTS);
+      }
+    }
+    const id = d === null ? NaN : prev + d;
+    if (d === null || d < 1 || !Number.isSafeInteger(id)) { bad++; continue; }
+    items.push([prev = id, n]);
   }
-  if (len) bad++;
-  return { ids, bad };
+  return { items, bad };
 }
 
-// The URL of the shared view of the entries.
+// The URL of the shared view of the entries, with their crafts.
 function shareUrl() {
-  return location.href.split(/[?#]/)[0] + "?l=" + encodeIds(entries.map((x) => x.rec.id));
+  const list = viewList();
+  return location.href.split(/[?#]/)[0] + "?l=" + encodeList(entries.map((x) => [x.rec.id, list[String(x.rec.id)] || 1]));
 }
 
 // Writes the list and shows it again. A refused write shows an error.
@@ -524,9 +559,9 @@ async function init() {
   if (code !== null) {
     // An ID that data does not know is skipped like a bad part of the code.
     index = buildIndex();
-    const { ids, bad } = decodeIds(code);
-    const known = ids.filter((id) => index.has(String(id)));
-    shared = { crafts: Object.fromEntries(known.map((id) => [String(id), 1])), missing: bad + ids.length - known.length };
+    const { items, bad } = decodeList(code);
+    const known = items.filter(([id]) => index.has(String(id)));
+    shared = { crafts: Object.fromEntries(known.map(([id, n]) => [String(id), n])), missing: bad + items.length - known.length };
   }
   showList();
 }

@@ -552,7 +552,7 @@ async function main() {
   check("1280x800: search left of share box, same row", wide.sr <= wide.hl && wide.ht < wide.sb, wide);
   check("1280x800: search field top lines up with the share line, checkbox above it, tabs below", Math.abs(wide.st - wide.slt) <= 2 && wide.lab2 <= wide.st && wide.sb <= wide.tabt, wide);
   const footerText = () => ev(`document.getElementById('footer').innerText`);
-  eq("footer (no recipes.json on the page): the data.json build, then the site version", await footerText(), "WoW Forever 1.60.1.71139 · 1.12.2");
+  eq("footer (no recipes.json on the page): the data.json build, then the site version", await footerText(), "WoW Forever 1.60.1.71139 · 1.12.3");
   const foot = await ev(`(() => { const p = document.getElementById('panes').getBoundingClientRect(), f = document.getElementById('footer').getBoundingClientRect(); return {above: f.top - p.bottom, below: innerHeight - f.bottom}; })()`);
   check("1280x800: footer under the panes, the same space below it as above it", foot.above > 0 && Math.abs(foot.above - foot.below) <= 1, foot);
   const metrics =(width, height, mobile) => S("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile });
@@ -1542,17 +1542,17 @@ async function main() {
     await waitFor(`document.querySelectorAll('#list .recipe').length > 0`, "list on " + page);
     return [await footerText(), await ev(`[document.querySelectorAll('#footer *').length, typeof window.__xss]`)];
   };
-  eq("footer: both builds when both files have one", await footerOf("/cat.html"), ["WoW Forever 1.60.1.71139 · Recipes 1.60.1.71139 · 1.12.2", [2, "undefined"]]);
+  eq("footer: both builds when both files have one", await footerOf("/cat.html"), ["WoW Forever 1.60.1.71139 · Recipes 1.60.1.71139 · 1.12.3", [2, "undefined"]]);
   await metrics(375, 740, true);
   await sleep(100);
   const wrap = await ev(`(() => { const f = document.getElementById('footer').getBoundingClientRect(); return {fb: f.bottom, ih: innerHeight, sh: document.documentElement.scrollHeight, sw: document.documentElement.scrollWidth, iw: innerWidth}; })()`);
   check("375x740: footer with both builds: no page scroll, no horizontal overflow, inside the viewport", wrap.sh <= wrap.ih && wrap.sw <= wrap.iw && wrap.fb <= wrap.ih, wrap);
   await metrics(1280, 800, false);
   await sleep(100);
-  eq("footer: data.json without a build leaves out that part", await footerOf("/footnodata.html"), ["Recipes 1.60.1.71140 · 1.12.2", [2, "undefined"]]);
-  eq("footer: odd builds (markup, a number) are left out, nothing injected", await footerOf("/footodd.html"), ["1.12.2", [2, "undefined"]]);
+  eq("footer: data.json without a build leaves out that part", await footerOf("/footnodata.html"), ["Recipes 1.60.1.71140 · 1.12.3", [2, "undefined"]]);
+  eq("footer: odd builds (markup, a number) are left out, nothing injected", await footerOf("/footodd.html"), ["1.12.3", [2, "undefined"]]);
   const errsFoot = consoleErrors.length;
-  eq("footer: recipes.json failed leaves out the Recipes part", await footerOf("/catfail.html"), ["WoW Forever 1.60.1.71139 · 1.12.2", [2, "undefined"]]);
+  eq("footer: recipes.json failed leaves out the Recipes part", await footerOf("/catfail.html"), ["WoW Forever 1.60.1.71139 · 1.12.3", [2, "undefined"]]);
   eq("no other console errors from the footer pages", consoleErrors.splice(errsFoot).filter((e) => !expected404(e)), []);
 
   // The list page: rows for the stored IDs, detail, remove, Clear, phone
@@ -1747,13 +1747,18 @@ async function main() {
     eq("list page: stored crafts over the maximum show 999, 0 drops the entry",
       [await lrows(), await rowCrafts()], [[["Copper Bracers", "Blacksmithing"], ["Brown Linen Shirt", "Tailoring"]], ["2", "999"]]);
     // Share link: encode/decode, Copy link, the shared view, Save and Add
-    eq("share code: sorted, the first ID then deltas, varints in URL-safe base64; IDs past 2^31 round trip",
-      [await ev(`encodeIds([3319, 2385, 2663, 2385])`), await ev(`decodeIds(encodeIds([2385, 3000000000, 9007199254740991]))`)],
-      ["0RKWApAF", { ids: [2385, 3000000000, 9007199254740991], bad: 0 }]);
+    eq("share code v2: a 0 byte, sorted IDs as deltas with the crafts when over 1, varints in URL-safe base64; IDs past 2^31 round trip",
+      [await ev(`encodeList([[3319, 7], [2385, 1], [2663, 999]])`), await ev(`decodeList(encodeList([[2385, 2], [3000000000, 1], [4503599627370495, 3]]))`)],
+      ["AKIlrQTnB6EKBw", { items: [[2385, 2], [3000000000, 1], [4503599627370495, 3]], bad: 0 }]);
     const decoded = [];
-    for (const code of ["0RKWApAF", "", "zz!", "0RKWAh", "0RIAlgI", "0ZIABQ", "0RKW", "0RL__________38", "0RKWApAF."]) decoded.push(await ev(`decodeIds(${JSON.stringify(code)})`));
-    eq("share code: bad input (empty, not base64, nonzero spare bits, zero delta, extra zero byte, cut varint, past the safe maximum) is skipped, not thrown; a dot at the end is not bad",
-      decoded, [{ ids: [2385, 2663, 3319], bad: 0 }, { ids: [], bad: 1 }, { ids: [], bad: 1 }, { ids: [], bad: 1 }, { ids: [2385, 2663], bad: 1 }, { ids: [5], bad: 1 }, { ids: [2385], bad: 1 }, { ids: [2385], bad: 1 }, { ids: [2385, 2663, 3319], bad: 0 }]);
+    for (const code of ["gAE", "0RKWApAF", "", "zz!", "0RKWAh", "0RIAlgI", "0ZIABQ", "0RKW", "0RL__________38", "0RKWApAF."]) decoded.push(await ev(`decodeList(${JSON.stringify(code)})`));
+    const ones = (ids) => ids.map((id) => [id, 1]);
+    eq("share code v1 (the old links, crafts 1; ID 128 starts with byte 0x80, not the v2 mark 0): bad input (empty, not base64, nonzero spare bits, zero delta, extra zero byte, cut varint, past the safe maximum) is skipped, not thrown; a dot at the end is not bad",
+      decoded, [{ items: ones([128]), bad: 0 }, { items: ones([2385, 2663, 3319]), bad: 0 }, { items: [], bad: 1 }, { items: [], bad: 1 }, { items: [], bad: 1 }, { items: ones([2385, 2663]), bad: 1 }, { items: ones([5]), bad: 1 }, { items: ones([2385]), bad: 1 }, { items: ones([2385]), bad: 1 }, { items: ones([2385, 2663, 3319]), bad: 0 }]);
+    const decoded2 = [];
+    for (const code of ["AKMlAQ", "AKMlAA", "AKMl", "AKMl6Ac", "AKIlACwE", "AA"]) decoded2.push(await ev(`decodeList(${JSON.stringify(code)})`));
+    eq("share code v2: crafts 1 or 0 after the flag and cut crafts are bad, crafts over 999 read as 999, a zero delta is bad, a 0 byte alone is an empty list",
+      decoded2, [{ items: [], bad: 1 }, { items: [], bad: 1 }, { items: [], bad: 1 }, { items: [[2385, 999]], bad: 0 }, { items: [[2385, 1], [2407, 1], [2409, 1]], bad: 1 }, { items: [], bad: 0 }]);
     const sharedPage = async (own, code) => {
       await S("Page.navigate", { url: origin + "/index.html" });
       await ev(`localStorage.setItem('${LK}', ${JSON.stringify(JSON.stringify(own))})`);
@@ -1767,8 +1772,8 @@ async function main() {
     await click("#copylink");
     await waitFor(`document.getElementById('copylink').textContent === 'Copied'`, "Copy link Copied label");
     const copiedUrl = (await ev(`window.__copied`))[0];
-    eq("Copy link copies a list.html URL whose code decodes to the list, without the crafts",
-      [copiedUrl.startsWith(origin + "/list.html?l="), await ev(`decodeIds(${JSON.stringify(new URL(copiedUrl).searchParams.get("l"))})`)], [true, { ids: [2385, 2663, 3319], bad: 0 }]);
+    eq("Copy link copies a list.html URL whose code decodes to the list with its crafts",
+      [copiedUrl.startsWith(origin + "/list.html?l="), await ev(`decodeList(${JSON.stringify(new URL(copiedUrl).searchParams.get("l"))})`)], [true, { items: [[2385, 1], [2663, 1], [3319, 2]], bad: 0 }]);
     await click("#clear");
     eq("Copy link is hidden while the list is empty", await vis("listtools"), false);
     // The shared view: unknown IDs and bad parts are skipped with a note
@@ -1788,6 +1793,15 @@ async function main() {
     await ev(`document.querySelectorAll('#listbox input.crafts')[1].focus()`);
     await typeCrafts("#detail input.crafts", 0, "2");
     eq("shared view: a crafts edit in the detail updates the row and still leaves the own list untouched", [await rowCrafts(), await stored()], [["1", "2", "4"], ownText]);
+    // A v2 link: the rows start with the crafts of the link (Copper Bracers 2663, Copper Mace 3319, Brown Linen Shirt 2385)
+    await sharedPage(own, "AKIlrQTnB6EKBw");
+    eq("shared view of a v2 link: the rows show the crafts of the link, the own list is untouched", [await rowCrafts(), await stored()], [["999", "7", "1"], ownText]);
+    await click("#saveshared");
+    eq("Save as my list of a v2 link stores the crafts of the link", JSON.parse(await stored()), { 2385: 1, 2663: 999, 3319: 7 });
+    await sharedPage(own, "AKIlrQTnB6EKBw");
+    await click("#addshared");
+    eq("Add to my list of a v2 link keeps the own crafts of a recipe in both lists, adds the others with the crafts of the link",
+      JSON.parse(await stored()), { 2385: 1, 2663: 5, 3319: 7, 7623: 3 });
     await sharedPage(own, "0RKWApAF");
     await typeCrafts("#listbox input.crafts", 2, "4");
     let addFailed, saveFailed;
