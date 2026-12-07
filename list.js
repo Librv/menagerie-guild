@@ -42,29 +42,48 @@ function viewWrite(list) {
   return listWrite(list);
 }
 
-// The share code of IDs: sorted, the first ID then the deltas, each in base36, joined with ".".
+// A binary string as URL-safe base64 without padding.
+const base64url = (bin) => btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+
+// The share code of IDs: sorted, the first ID then the deltas, each as a varint (7 bits a byte,
+// low bits first, the high bit set on all bytes but the last), all bytes in URL-safe base64.
 function encodeIds(ids) {
   const sorted = [...new Set(ids.map(Number))].sort((a, b) => a - b);
-  return sorted.map((n, i) => (i ? n - sorted[i - 1] : n).toString(36)).join(".");
+  let bin = "";
+  sorted.forEach((n, i) => {
+    let d = i ? n - sorted[i - 1] : n;
+    for (; d >= 128; d = Math.floor(d / 128)) bin += String.fromCharCode((d % 128) | 128);
+    bin += String.fromCharCode(d);
+  });
+  return base64url(bin);
 }
 
-// The IDs of a share code and the number of parts that were skipped. A part that is not canonical
-// base36, is not a whole number up to Number.MAX_SAFE_INTEGER, or does not move the ID up is skipped.
+// The IDs of a share code and the number of varints that were skipped. A code that is not canonical
+// URL-safe base64 is skipped as one. A varint is skipped when it is cut off at the end, has extra
+// zero bytes, is past Number.MAX_SAFE_INTEGER or does not move the ID up.
 function decodeIds(code) {
+  code = code.replace(/\.$/, ""); // a chat client can add a "." at the end of a link
+  let bin = null;
+  try {
+    if (/^[A-Za-z0-9_-]+$/.test(code)) bin = atob(code.replace(/-/g, "+").replace(/_/g, "/"));
+  } catch { /* not base64 */ }
+  if (bin === null || base64url(bin) !== code) return { ids: [], bad: 1 };
   const ids = [];
-  let bad = 0;
-  let prev = 0;
-  // A chat client can add a "." at the end of a link: that empty last part is not a bad part.
-  for (const part of code.replace(/\.$/, "").split(".")) {
-    const n = /^[0-9a-z]+$/.test(part) ? parseInt(part, 36) : 0;
-    const id = prev + n;
-    if (!Number.isSafeInteger(n) || n < 1 || n.toString(36) !== part || !Number.isSafeInteger(id)) {
-      bad++;
-      continue;
-    }
-    prev = id;
-    ids.push(id);
+  let bad = 0, prev = 0, d = 0, scale = 1, len = 0;
+  for (let i = 0; i < bin.length; i++) {
+    const b = bin.charCodeAt(i);
+    d += (b & 127) * scale;
+    scale *= 128;
+    len++;
+    if (b & 128) continue;
+    const id = prev + d;
+    if (d < 1 || (len > 1 && b === 0) || !Number.isSafeInteger(d) || !Number.isSafeInteger(id)) bad++;
+    else ids.push(prev = id);
+    d = 0;
+    scale = 1;
+    len = 0;
   }
+  if (len) bad++;
   return { ids, bad };
 }
 
@@ -164,20 +183,13 @@ function setCrafts(id, text) {
   renderTotals();
 }
 
-// "ID <id>" with a button that copies the ID. On phones the line also holds the Clear
-// button (the header one is hidden there), at the place of the main site's copy controls.
+// "ID <id>" with a button that copies the ID.
 function idLine(id) {
   const line = el("div", "dim idline", "ID " + id);
   const btn = el("button", "idcopy", "Copy");
   btn.type = "button";
   copyWithFeedback(btn, () => String(id), () => "Copy");
   line.appendChild(btn);
-  if (!shared) {
-    const clear = el("button", "idcopy idclear", "Clear list");
-    clear.type = "button";
-    clear.addEventListener("click", () => save({}));
-    line.appendChild(clear);
-  }
   return line;
 }
 
@@ -299,8 +311,7 @@ function render() {
     msg.appendChild(a);
   }
   msg.hidden = entries.length > 0;
-  $("clear").hidden = !!shared || !entries.length;
-  $("copylink").hidden = !!shared || !entries.length;
+  $("listtools").hidden = !!shared || !entries.length;
   $("sharebar").hidden = !shared;
   if (shared) {
     const n = shared.missing;
@@ -325,7 +336,6 @@ function showError(msg) {
 // Leaves the shared view for the own list (the link's ?l= goes from the address).
 function leaveShared() {
   shared = null;
-  shownCrafts = 0; // rebuild the detail: the own view adds the phone "Clear list"
   history.replaceState(history.state, "", location.pathname);
   showList();
 }

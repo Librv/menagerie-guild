@@ -263,11 +263,10 @@ h2.group { margin: 0; padding: 4px 8px; color: var(--gold); font-size: 15px; fon
 }
 .sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 /* The list page: a row is the recipe button and the remove button side by side. */
-.clearbtn, #copylink { margin-left: auto; }
-#copylink:not([hidden]) + .clearbtn { margin-left: 0; }
+.listtools { display: flex; flex-wrap: wrap; gap: 8px; }
+.listtools[hidden] { display: none; }
 .sharebar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 13px; }
 .sharebar[hidden] { display: none; }
-.idclear { display: none; }
 .nomatch a { color: var(--gold); }
 .lrow { display: flex; align-items: stretch; }
 .lrow:nth-child(even) { background: var(--stripe); }
@@ -280,9 +279,6 @@ h2.group { margin: 0; padding: 4px 8px; color: var(--gold); font-size: 15px; fon
 .rremove:hover, .rremove:focus-visible { color: var(--gold); }
 @media (max-width: 700px), (max-height: 500px) {
   .rremove { min-width: 40px; }
-  /* Phones: Clear is in the ID line of the detail, not in the header. */
-  .clearbtn { display: none; }
-  .idclear { display: inline-block; }
 }
 /* The list page: the left pane is the list on top and the totals below, each with its own scroll. */
 .leftcol { display: flex; flex-direction: column; overflow: hidden; }

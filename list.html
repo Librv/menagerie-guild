@@ -7,18 +7,20 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://wow.zamimg.com; connect-src 'self' https://gist.githubusercontent.com https://nether.wowhead.com; img-src 'self' data: https://wow.zamimg.com; style-src 'self' 'unsafe-inline' https://wow.zamimg.com; font-src https://wow.zamimg.com; base-uri 'none'; form-action 'none'">
 <meta name="data-url" content="https://gist.githubusercontent.com/Librv/c803392e2c8feab58116865da0876b73/raw/data.json">
 <meta name="recipes-url" content="https://gist.githubusercontent.com/Librv/a229a76ded57b22ddd1de07ac980ec3b/raw/recipes.json">
-<title>Menagerie: Consumable list</title>
+<title>Menagerie: Craftable consume list</title>
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="site.css?v=1.12.0">
 </head>
 <body>
 <div id="app">
   <header>
-    <h1>Consumable list</h1>
+    <h1>Menagerie: Craftable consume list</h1>
     <a class="listlink" href="index.html">Back to the recipes</a>
-    <button type="button" id="copylink" hidden>Copy link</button>
-    <button type="button" id="clear" class="clearbtn" hidden>Clear</button>
   </header>
+  <div id="listtools" class="listtools" hidden>
+    <button type="button" id="copylink">Copy link</button>
+    <button type="button" id="clear">Clear</button>
+  </div>
   <div id="sharebar" class="sharebar" hidden>
     <span id="sharemsg"></span>
     <button type="button" id="saveshared">Save as my list</button>
@@ -30,7 +32,7 @@
     <div id="list" class="pane list leftcol">
       <div class="listscroll">
         <div id="listmsg" class="nomatch" hidden></div>
-        <div id="listbox" role="list" aria-label="Consumable list"></div>
+        <div id="listbox" role="list" aria-label="Craftable consume list"></div>
       </div>
       <section id="totals" class="totals" aria-label="Total reagents" hidden></section>
     </div>
