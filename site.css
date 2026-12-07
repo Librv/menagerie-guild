@@ -193,6 +193,9 @@ h2.group { margin: 0; padding: 4px 8px; color: var(--gold); font-size: 15px; fon
 .idcopy { margin-left: 8px; padding: 0 6px; font-size: 12px; color: var(--dim); }
 .idline .idcopy { vertical-align: middle; }
 .idcopy[hidden] { display: none; }
+.totalshead { display: flex; align-items: center; }
+.totalshead h3 { margin: 0; font: inherit; color: inherit; }
+.sortbtn { margin-left: 8px; padding: 0 8px; font-size: 12px; line-height: 1; }
 .idsel { accent-color: var(--gold); width: 1em; height: 1em; margin: 0 0 0 10px; padding: 0; vertical-align: middle; cursor: pointer; }
 /* While something is ticked, every row gets a box before its icon. The box is a
    span with role="checkbox": a real input cannot sit inside a button. */
@@ -243,6 +246,11 @@ h2.group { margin: 0; padding: 4px 8px; color: var(--gold); font-size: 15px; fon
   .rsel, .cattick { width: 20px; height: 20px; }
   .rsel { margin-right: 14px; margin-left: 6px; }
   .rsel::before, .cattick::before { content: ""; position: absolute; inset: -6px; }
+  /* The order button of Total reagents: a tap target of 36px x 40px (the ::before, from inside the 1px border)
+     that does not make the heading taller. The heading gets 14px above it, so the pane edge does not cut the target. */
+  .totalshead { margin-top: 14px; }
+  .sortbtn { position: relative; min-width: 42px; }
+  .sortbtn::before { content: ""; position: absolute; inset: -14px 0 -10px; }
   .searchopt { min-height: 28px; }
 }
 @media (max-width: 700px) and (min-height: 501px) {

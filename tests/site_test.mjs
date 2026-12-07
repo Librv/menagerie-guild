@@ -66,6 +66,10 @@ for (const [page, html, files] of [["index.html", indexHtml, ["common.js", "site
   }
 }
 if (!listHtml.includes(`<span id="site-version">${pageVersion}</span>`)) throw new Error("list.html: the footer site version differs from index.html");
+// The Discord card of list links: the page title, and the color of the titles (--gold in site.css)
+const gold = /--gold:\s*(#[0-9a-f]{6})/i.exec(fs.readFileSync(path.join(ROOT, "site.css"), "utf8"))?.[1];
+if (!listHtml.includes(`<meta property="og:title" content="Menagerie: Craftable consume list">`)) throw new Error("list.html: no og:title for the link card");
+if (!gold || !listHtml.includes(`<meta name="theme-color" content="${gold}">`)) throw new Error(`list.html: the theme-color of the link card must be --gold (${gold})`);
 // The plain pages have no recipes-url meta tag: the flat list, as before the recipe gist. The cat pages have it.
 const recipesMeta = /<meta name="recipes-url" content="[^"]*">\n?/;
 const recipesUrlMeta = /(<meta name="recipes-url" content=")[^"]*(")/;
@@ -548,7 +552,7 @@ async function main() {
   check("1280x800: search left of share box, same row", wide.sr <= wide.hl && wide.ht < wide.sb, wide);
   check("1280x800: search field top lines up with the share line, checkbox above it, tabs below", Math.abs(wide.st - wide.slt) <= 2 && wide.lab2 <= wide.st && wide.sb <= wide.tabt, wide);
   const footerText = () => ev(`document.getElementById('footer').innerText`);
-  eq("footer (no recipes.json on the page): the data.json build, then the site version", await footerText(), "WoW Forever 1.60.1.71139 · 1.12.1");
+  eq("footer (no recipes.json on the page): the data.json build, then the site version", await footerText(), "WoW Forever 1.60.1.71139 · 1.12.2");
   const foot = await ev(`(() => { const p = document.getElementById('panes').getBoundingClientRect(), f = document.getElementById('footer').getBoundingClientRect(); return {above: f.top - p.bottom, below: innerHeight - f.bottom}; })()`);
   check("1280x800: footer under the panes, the same space below it as above it", foot.above > 0 && Math.abs(foot.above - foot.below) <= 1, foot);
   const metrics =(width, height, mobile) => S("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile });
@@ -1538,17 +1542,17 @@ async function main() {
     await waitFor(`document.querySelectorAll('#list .recipe').length > 0`, "list on " + page);
     return [await footerText(), await ev(`[document.querySelectorAll('#footer *').length, typeof window.__xss]`)];
   };
-  eq("footer: both builds when both files have one", await footerOf("/cat.html"), ["WoW Forever 1.60.1.71139 · Recipes 1.60.1.71139 · 1.12.1", [2, "undefined"]]);
+  eq("footer: both builds when both files have one", await footerOf("/cat.html"), ["WoW Forever 1.60.1.71139 · Recipes 1.60.1.71139 · 1.12.2", [2, "undefined"]]);
   await metrics(375, 740, true);
   await sleep(100);
   const wrap = await ev(`(() => { const f = document.getElementById('footer').getBoundingClientRect(); return {fb: f.bottom, ih: innerHeight, sh: document.documentElement.scrollHeight, sw: document.documentElement.scrollWidth, iw: innerWidth}; })()`);
   check("375x740: footer with both builds: no page scroll, no horizontal overflow, inside the viewport", wrap.sh <= wrap.ih && wrap.sw <= wrap.iw && wrap.fb <= wrap.ih, wrap);
   await metrics(1280, 800, false);
   await sleep(100);
-  eq("footer: data.json without a build leaves out that part", await footerOf("/footnodata.html"), ["Recipes 1.60.1.71140 · 1.12.1", [2, "undefined"]]);
-  eq("footer: odd builds (markup, a number) are left out, nothing injected", await footerOf("/footodd.html"), ["1.12.1", [2, "undefined"]]);
+  eq("footer: data.json without a build leaves out that part", await footerOf("/footnodata.html"), ["Recipes 1.60.1.71140 · 1.12.2", [2, "undefined"]]);
+  eq("footer: odd builds (markup, a number) are left out, nothing injected", await footerOf("/footodd.html"), ["1.12.2", [2, "undefined"]]);
   const errsFoot = consoleErrors.length;
-  eq("footer: recipes.json failed leaves out the Recipes part", await footerOf("/catfail.html"), ["WoW Forever 1.60.1.71139 · 1.12.1", [2, "undefined"]]);
+  eq("footer: recipes.json failed leaves out the Recipes part", await footerOf("/catfail.html"), ["WoW Forever 1.60.1.71139 · 1.12.2", [2, "undefined"]]);
   eq("no other console errors from the footer pages", consoleErrors.splice(errsFoot).filter((e) => !expected404(e)), []);
 
   // The list page: rows for the stored IDs, detail, remove, Clear, phone
@@ -1577,9 +1581,9 @@ async function main() {
     await waitFor(`document.querySelector('#listbox .lrow')`, "list page after reload");
     eq("list page: a reload keeps the list", (await lrows()).length, 2);
     await click("#clear");
-    eq("list page: Clear empties the list, shows the empty message with a link home, hides Clear",
-      [await lrows(), JSON.parse(await stored()), await ev(`document.getElementById('listmsg').textContent`), await ev(`document.querySelector('#listmsg a').getAttribute('href')`), await ev(`document.getElementById('listtools').hidden`)],
-      [[], {}, "Your list is empty. Back to the recipes", "index.html", true]);
+    eq("list page: Clear empties the list, shows the empty message with a link home, hides Clear; both home links go to the site folder, not index.html",
+      [await lrows(), JSON.parse(await stored()), await ev(`document.getElementById('listmsg').textContent`), await ev(`[document.querySelector('#listmsg a').href, document.querySelector('header .listlink').href]`), await ev(`document.getElementById('listtools').hidden`)],
+      [[], {}, "Your list is empty. Back to the recipes", [origin + "/", origin + "/"], true]);
     await S("Page.navigate", { url: origin + "/index.html" });
     await waitFor(`document.getElementById('listlink').textContent.endsWith('(0)')`, "index page after Clear");
     eq("index page: the list link shows (0) after Clear", await ev(`getComputedStyle(document.getElementById('listlink')).display !== 'none'`), true);
@@ -1669,19 +1673,37 @@ async function main() {
     const detailCrafts = () => ev(`document.querySelector('#detail input.crafts').value`);
     const totalsLines = () => ev(`[...document.querySelectorAll('#totals .reagent')].map(e => e.textContent)`);
     const reagentLines = () => ev(`[...document.querySelectorAll('#detail .reagent')].map(e => e.textContent)`);
-    eq("list page: totals sum a shared reagent across recipes times crafts, sorted by name, with the incomplete note",
+    eq("list page: totals sum a shared reagent across recipes times crafts, highest amount first, with the incomplete note",
       [await totalsLines(), await ev(`document.getElementById('totals').innerText.includes('Some reagents are unknown')`), await rowCrafts()],
-      [["8x Bolt of Linen Cloth", "2x Coarse Thread", "18x Item 2840"], true, ["3", "2", "1"]]);
+      [["18x Item 2840", "8x Bolt of Linen Cloth", "2x Coarse Thread"], true, ["3", "2", "1"]]);
+    // The order button turns the totals around, keeps the focus, and the order is kept over a reload
+    const TOK = "mng.totalsorder.v1";
+    const sortBtn = () => ev(`(() => { const b = document.querySelector('#totals .sortbtn'); return [b.textContent, b.getAttribute('aria-label'), document.activeElement === b]; })()`);
+    await click("#totals .sortbtn");
+    eq("list page: the order button shows the lowest amount first, stores it, keeps the focus",
+      [await totalsLines(), await sortBtn(), await ev(`localStorage.getItem('${TOK}')`)],
+      [["2x Coarse Thread", "8x Bolt of Linen Cloth", "18x Item 2840"], ["▴", "Lowest amount first. Click for highest first.", true], "asc"]);
+    await S("Page.navigate", { url: origin + "/list.html" });
+    await waitFor(`document.querySelector('#totals .reagent')`, "list page after reload");
+    eq("list page: a reload keeps the lowest amount first", (await totalsLines())[0], "2x Coarse Thread");
+    await S("Page.navigate", { url: origin + "/list.html?l=0RKWApAF" });
+    await waitFor(`document.querySelector('#totals .reagent')`, "shared page");
+    const sharedFirst = (await totalsLines())[0];
+    await click("#totals .sortbtn");
+    eq("shared view: uses the stored order, a click turns it around but stores nothing",
+      [sharedFirst, (await sortBtn())[0], await ev(`localStorage.getItem('${TOK}')`)], ["2x Bolt of Linen Cloth", "▾", "asc"]);
+    await ev(`localStorage.removeItem('${TOK}')`);
+    await listPage({ 2385: 1, 7623: 2, 2663: 3 });
     await click("#listbox .recipe", 1);
     eq("list page: the detail shows the crafts and the per-craft counts times crafts", [await detailCrafts(), await reagentLines()], ["2", ["6x Bolt of Linen Cloth", "2x Coarse Thread"]]);
     await typeCrafts("#listbox input.crafts", 1, "5");
     eq("list page: a crafts change in the row updates the detail, the totals and the stored list",
       [await detailCrafts(), await reagentLines(), await totalsLines(), JSON.parse(await stored())],
-      ["5", ["15x Bolt of Linen Cloth", "5x Coarse Thread"], ["17x Bolt of Linen Cloth", "5x Coarse Thread", "18x Item 2840"], { 2385: 1, 7623: 5, 2663: 3 }]);
+      ["5", ["15x Bolt of Linen Cloth", "5x Coarse Thread"], ["18x Item 2840", "17x Bolt of Linen Cloth", "5x Coarse Thread"],{ 2385: 1, 7623: 5, 2663: 3 }]);
     await typeCrafts("#detail input.crafts", 0, "4");
     eq("list page: a crafts change in the detail updates the row, the detail counts, the totals and the stored list",
       [await rowCrafts(), await reagentLines(), await totalsLines(), JSON.parse(await stored())],
-      [["3", "4", "1"], ["12x Bolt of Linen Cloth", "4x Coarse Thread"], ["14x Bolt of Linen Cloth", "4x Coarse Thread", "18x Item 2840"], { 2385: 1, 7623: 4, 2663: 3 }]);
+      [["3", "4", "1"], ["12x Bolt of Linen Cloth", "4x Coarse Thread"], ["18x Item 2840", "14x Bolt of Linen Cloth", "4x Coarse Thread"],{ 2385: 1, 7623: 4, 2663: 3 }]);
     await ev(`(() => { const d = document.querySelector('#detail'); window.__back = d.querySelector('.backbtn'); window.__copy = d.querySelector('.idcopy'); window.__copy.focus(); })()`);
     await typeCrafts("#detail input.crafts", 0, "6");
     eq("list page: a crafts change in the detail keeps the Back and Copy buttons and the focus (a tap on them is not lost)",
@@ -1810,6 +1832,12 @@ async function main() {
       const g = await rowGeo();
       check(`${w}x${h}: list page has no horizontal overflow, the [x] tap target is at least 40px, the name does not reach the [x], the header fits, the name keeps 100px, the crafts input stays narrow`,
         g.sw <= g.iw && g.xw >= 40 && g.xh >= 40 && g.nameRight <= g.xLeft + 0.5 && g.headFit && g.nameW >= 100 && g.cw <= 60, g);
+      // The order button: the heading is no taller than its text, the tap area (the ::before: the padding box of the
+      // button, 14px up and 10px down, as far as the totals pane shows it) stays above the first reagent line and is
+      // at least 36px tall and 40px wide
+      const t = await ev(`(() => { const hd = document.querySelector('#totals .totalshead'), btn = hd.querySelector('.sortbtn'), b = btn.getBoundingClientRect(), bw = parseFloat(getComputedStyle(btn).borderTopWidth), p = document.getElementById('totals').getBoundingClientRect(), r = document.querySelector('#totals .reagent').getBoundingClientRect(); const pb = getComputedStyle(btn, '::before'), top = Math.max(b.top + bw + parseFloat(pb.top), p.top + bw), bottom = Math.min(b.bottom - bw - parseFloat(pb.bottom), p.bottom); return { headH: hd.getBoundingClientRect().height - parseFloat(getComputedStyle(hd).paddingBottom) - parseFloat(getComputedStyle(hd).borderBottomWidth), textH: hd.querySelector('h3').getBoundingClientRect().height, tapBottom: bottom, firstTop: r.top, tapH: bottom - top, tapW: b.width - 2 * bw }; })()`);
+      check(`${w}x${h}: Total reagents order button does not make the heading taller, its tap area stays off the first reagent line, 36x40px or more`,
+        t.headH <= t.textH + 0.5 && t.tapBottom <= t.firstTop + 0.5 && t.tapH >= 36 && t.tapW >= 40, t);
     }
     await metrics(375, 740, true);
     await waitFor(`innerWidth === 375`, "phone size");

@@ -300,7 +300,34 @@ function fillReagents() {
 
 let totalsToken = 0; // a late Wowhead answer is ignored when the totals changed
 
-// The "Total reagents" section: every reagent of the list, count times crafts, by name.
+// The order of Total reagents: "asc" (lowest amount first) or anything else (highest first).
+// The shared view reads it but keeps a change in memory only.
+const TOTALS_ORDER_KEY = "mng.totalsorder.v1";
+let totalsAsc = null; // read at the first render
+
+function readTotalsAsc() {
+  try { return localStorage.getItem(TOTALS_ORDER_KEY) === "asc"; } catch (e) { return false; }
+}
+
+// The button after the "Total reagents:" heading that turns the order around.
+function totalsOrderButton() {
+  const label = totalsAsc ? "Lowest amount first. Click for highest first." : "Highest amount first. Click for lowest first.";
+  const btn = el("button", "sortbtn", totalsAsc ? "▴" : "▾");
+  btn.type = "button";
+  btn.title = label;
+  btn.setAttribute("aria-label", label);
+  btn.addEventListener("click", () => {
+    totalsAsc = !totalsAsc;
+    if (!shared) {
+      try { localStorage.setItem(TOTALS_ORDER_KEY, totalsAsc ? "asc" : "desc"); } catch (e) { /* storage blocked: not kept */ }
+    }
+    renderTotals();
+    $("totals").querySelector(".sortbtn").focus();
+  });
+  return btn;
+}
+
+// The "Total reagents" section: every reagent of the list, count times crafts, by amount (then by name).
 function renderTotals() {
   const box = $("totals");
   box.textContent = "";
@@ -320,8 +347,12 @@ function renderTotals() {
       sums.set(iid, sum);
     }
   }
-  box.appendChild(el("h3", "section", "Total reagents:"));
-  [...sums].sort((a, b) => itemName(a[0]).localeCompare(itemName(b[0])))
+  if (totalsAsc === null) totalsAsc = readTotalsAsc();
+  // The button is a sibling of the h3, not in it: the heading text stays "Total reagents:".
+  const head = el("div", "section totalshead");
+  head.append(el("h3", "", "Total reagents:"), totalsOrderButton());
+  box.appendChild(head);
+  [...sums].sort((a, b) => (totalsAsc ? a[1].n - b[1].n : b[1].n - a[1].n) || itemName(a[0]).localeCompare(itemName(b[0])))
     .forEach(([iid, { n, rec }]) => reagentLine(box, rec, iid, n, alive));
   if (incomplete) box.appendChild(el("div", "note", "Some reagents are unknown"));
 }
@@ -380,7 +411,7 @@ function render() {
   if (!entries.length) {
     msg.append(shared ? "No recipes in this link. " : "Your list is empty. ");
     const a = el("a", "", "Back to the recipes");
-    a.href = "index.html";
+    a.href = "./";
     msg.appendChild(a);
   }
   msg.hidden = entries.length > 0;
