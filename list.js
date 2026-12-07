@@ -444,10 +444,10 @@ function render() {
   const msg = $("listmsg");
   msg.textContent = "";
   if (!entries.length) {
-    msg.append(shared ? "No recipes in this link. " : "Your list is empty. ");
     const a = el("a", "", "Back to the recipes");
     a.href = "./";
-    msg.appendChild(a);
+    if (shared) msg.append("No recipes in this link. ", a);
+    else msg.append(...emptyListHelp(a));
   }
   msg.hidden = entries.length > 0;
   $("listtools").hidden = !!shared || !entries.length;
@@ -472,6 +472,20 @@ function render() {
   }
   select(idx, hadFocus, false, at >= 0 && craftsOf(selectedId) === shownCrafts);
   renderTotals();
+}
+
+// The text of an empty own list: how to make a list, then the link back to the recipes.
+function emptyListHelp(link) {
+  const steps = el("ol", "emptysteps");
+  for (const s of ["On the recipes page, click a recipe.", "In the recipe details, tick the box after its ID.",
+    "Tick more recipes in the list.", "Click \"Add selected # to list\"."]) steps.appendChild(el("li", "", s));
+  return [
+    el("p", "emptyhead", "Your list is empty."),
+    el("p", "", "To make a list:"),
+    steps,
+    el("p", "", "On this page, you can set the number of crafts for each recipe. \"Total reagents\" shows all the reagents that you need. \"Copy link\" gives a link to share your list."),
+    link,
+  ];
 }
 
 function showError(msg) {

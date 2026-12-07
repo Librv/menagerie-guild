@@ -278,6 +278,11 @@ h2.group { margin: 0; padding: 4px 8px; color: var(--gold); font-size: 15px; fon
 .sharebar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 13px; }
 .sharebar[hidden] { display: none; }
 .nomatch a { color: var(--gold); }
+/* The help text of an empty list. */
+.nomatch p { margin: 0 0 8px; }
+.nomatch .emptyhead { color: var(--text); }
+.emptysteps { margin: 0 0 8px; padding-left: 22px; }
+.emptysteps li { margin-bottom: 2px; }
 .lrow { display: flex; align-items: stretch; }
 .lrow:nth-child(even) { background: var(--stripe); }
 .lrow:has(.recipe[aria-current="true"]) { background: var(--selected); }

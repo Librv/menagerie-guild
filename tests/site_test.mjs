@@ -552,7 +552,7 @@ async function main() {
   check("1280x800: search left of share box, same row", wide.sr <= wide.hl && wide.ht < wide.sb, wide);
   check("1280x800: search field top lines up with the share line, checkbox above it, tabs below", Math.abs(wide.st - wide.slt) <= 2 && wide.lab2 <= wide.st && wide.sb <= wide.tabt, wide);
   const footerText = () => ev(`document.getElementById('footer').innerText`);
-  eq("footer (no recipes.json on the page): the data.json build, then the site version", await footerText(), "WoW Forever 1.60.1.71139 · 1.12.3");
+  eq("footer (no recipes.json on the page): the data.json build, then the site version", await footerText(), "WoW Forever 1.60.1.71139 · 1.12.4");
   const foot = await ev(`(() => { const p = document.getElementById('panes').getBoundingClientRect(), f = document.getElementById('footer').getBoundingClientRect(); return {above: f.top - p.bottom, below: innerHeight - f.bottom}; })()`);
   check("1280x800: footer under the panes, the same space below it as above it", foot.above > 0 && Math.abs(foot.above - foot.below) <= 1, foot);
   const metrics =(width, height, mobile) => S("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile });
@@ -1542,17 +1542,17 @@ async function main() {
     await waitFor(`document.querySelectorAll('#list .recipe').length > 0`, "list on " + page);
     return [await footerText(), await ev(`[document.querySelectorAll('#footer *').length, typeof window.__xss]`)];
   };
-  eq("footer: both builds when both files have one", await footerOf("/cat.html"), ["WoW Forever 1.60.1.71139 · Recipes 1.60.1.71139 · 1.12.3", [2, "undefined"]]);
+  eq("footer: both builds when both files have one", await footerOf("/cat.html"), ["WoW Forever 1.60.1.71139 · Recipes 1.60.1.71139 · 1.12.4", [2, "undefined"]]);
   await metrics(375, 740, true);
   await sleep(100);
   const wrap = await ev(`(() => { const f = document.getElementById('footer').getBoundingClientRect(); return {fb: f.bottom, ih: innerHeight, sh: document.documentElement.scrollHeight, sw: document.documentElement.scrollWidth, iw: innerWidth}; })()`);
   check("375x740: footer with both builds: no page scroll, no horizontal overflow, inside the viewport", wrap.sh <= wrap.ih && wrap.sw <= wrap.iw && wrap.fb <= wrap.ih, wrap);
   await metrics(1280, 800, false);
   await sleep(100);
-  eq("footer: data.json without a build leaves out that part", await footerOf("/footnodata.html"), ["Recipes 1.60.1.71140 · 1.12.3", [2, "undefined"]]);
-  eq("footer: odd builds (markup, a number) are left out, nothing injected", await footerOf("/footodd.html"), ["1.12.3", [2, "undefined"]]);
+  eq("footer: data.json without a build leaves out that part", await footerOf("/footnodata.html"), ["Recipes 1.60.1.71140 · 1.12.4", [2, "undefined"]]);
+  eq("footer: odd builds (markup, a number) are left out, nothing injected", await footerOf("/footodd.html"), ["1.12.4", [2, "undefined"]]);
   const errsFoot = consoleErrors.length;
-  eq("footer: recipes.json failed leaves out the Recipes part", await footerOf("/catfail.html"), ["WoW Forever 1.60.1.71139 · 1.12.3", [2, "undefined"]]);
+  eq("footer: recipes.json failed leaves out the Recipes part", await footerOf("/catfail.html"), ["WoW Forever 1.60.1.71139 · 1.12.4", [2, "undefined"]]);
   eq("no other console errors from the footer pages", consoleErrors.splice(errsFoot).filter((e) => !expected404(e)), []);
 
   // The list page: rows for the stored IDs, detail, remove, Clear, phone
@@ -1581,9 +1581,12 @@ async function main() {
     await waitFor(`document.querySelector('#listbox .lrow')`, "list page after reload");
     eq("list page: a reload keeps the list", (await lrows()).length, 2);
     await click("#clear");
-    eq("list page: Clear empties the list, shows the empty message with a link home, hides Clear; both home links go to the site folder, not index.html",
-      [await lrows(), JSON.parse(await stored()), await ev(`document.getElementById('listmsg').textContent`), await ev(`[document.querySelector('#listmsg a').href, document.querySelector('header .listlink').href]`), await ev(`document.getElementById('listtools').hidden`)],
-      [[], {}, "Your list is empty. Back to the recipes", [origin + "/", origin + "/"], true]);
+    eq("list page: Clear empties the list, shows the empty message with the steps to make a list and a link home, hides Clear; both home links go to the site folder, not index.html",
+      [await lrows(), JSON.parse(await stored()), await ev(`[...document.getElementById('listmsg').children].map((e) => e.tagName === 'OL' ? [...e.children].map((li) => li.textContent) : e.textContent)`), await ev(`[document.querySelector('#listmsg a').href, document.querySelector('header .listlink').href]`), await ev(`document.getElementById('listtools').hidden`)],
+      [[], {}, ["Your list is empty.", "To make a list:",
+        ["On the recipes page, click a recipe.", "In the recipe details, tick the box after its ID.", "Tick more recipes in the list.", "Click \"Add selected # to list\"."],
+        "On this page, you can set the number of crafts for each recipe. \"Total reagents\" shows all the reagents that you need. \"Copy link\" gives a link to share your list.",
+        "Back to the recipes"], [origin + "/", origin + "/"], true]);
     await S("Page.navigate", { url: origin + "/index.html" });
     await waitFor(`document.getElementById('listlink').textContent.endsWith('(0)')`, "index page after Clear");
     eq("index page: the list link shows (0) after Clear", await ev(`getComputedStyle(document.getElementById('listlink')).display !== 'none'`), true);
@@ -1825,9 +1828,9 @@ async function main() {
     eq("Save as my list: replaces the own list with the shared IDs and the shown crafts, drops ?l=, switches to the own view",
       [JSON.parse(await stored()), await ev(`location.search`), (await lrows()).length, await shown("#listbox .rremove")], [{ 2385: 1, 2663: 1, 3319: 7 }, "", 3, 3]);
     await sharedPage({ 2385: 2 }, "zz!");
-    eq("shared view with only a bad code: no rows, the note, no Save or Add, the own list untouched",
-      [await lrows(), await vis("saveshared"), await vis("addshared"), await ev(`document.getElementById('sharemsg').textContent`), await stored()],
-      [[], false, false, "Shared list. Crafts you change here are not saved. 1 recipe in the link was not found.", '{"2385":2}']);
+    eq("shared view with only a bad code: no rows, the note, no Save or Add, the short empty message (not the steps), the own list untouched",
+      [await lrows(), await vis("saveshared"), await vis("addshared"), await ev(`document.getElementById('sharemsg').textContent`), await ev(`document.getElementById('listmsg').textContent`), await stored()],
+      [[], false, false, "Shared list. Crafts you change here are not saved. 1 recipe in the link was not found.", "No recipes in this link. Back to the recipes", '{"2385":2}']);
     // Phone: a tap opens the detail, Back returns to the list
     await listPage({ 3319: 1, 2663: 1 });
     await metrics(375, 740, true);
