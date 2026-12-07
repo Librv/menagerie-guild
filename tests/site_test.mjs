@@ -552,7 +552,7 @@ async function main() {
   check("1280x800: search left of share box, same row", wide.sr <= wide.hl && wide.ht < wide.sb, wide);
   check("1280x800: search field top lines up with the share line, checkbox above it, tabs below", Math.abs(wide.st - wide.slt) <= 2 && wide.lab2 <= wide.st && wide.sb <= wide.tabt, wide);
   const footerText = () => ev(`document.getElementById('footer').innerText`);
-  eq("footer (no recipes.json on the page): the data.json build, then the site version", await footerText(), "WoW Forever 1.60.1.71139 · 1.12.5");
+  eq("footer (no recipes.json on the page): the data.json build, then the site version", await footerText(), "WoW Forever 1.60.1.71139 · 1.12.6");
   const foot = await ev(`(() => { const p = document.getElementById('panes').getBoundingClientRect(), f = document.getElementById('footer').getBoundingClientRect(); return {above: f.top - p.bottom, below: innerHeight - f.bottom}; })()`);
   check("1280x800: footer under the panes, the same space below it as above it", foot.above > 0 && Math.abs(foot.above - foot.below) <= 1, foot);
   const metrics =(width, height, mobile) => S("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile });
@@ -1542,17 +1542,17 @@ async function main() {
     await waitFor(`document.querySelectorAll('#list .recipe').length > 0`, "list on " + page);
     return [await footerText(), await ev(`[document.querySelectorAll('#footer *').length, typeof window.__xss]`)];
   };
-  eq("footer: both builds when both files have one", await footerOf("/cat.html"), ["WoW Forever 1.60.1.71139 · Recipes 1.60.1.71139 · 1.12.5", [2, "undefined"]]);
+  eq("footer: both builds when both files have one", await footerOf("/cat.html"), ["WoW Forever 1.60.1.71139 · Recipes 1.60.1.71139 · 1.12.6", [2, "undefined"]]);
   await metrics(375, 740, true);
   await sleep(100);
   const wrap = await ev(`(() => { const f = document.getElementById('footer').getBoundingClientRect(); return {fb: f.bottom, ih: innerHeight, sh: document.documentElement.scrollHeight, sw: document.documentElement.scrollWidth, iw: innerWidth}; })()`);
   check("375x740: footer with both builds: no page scroll, no horizontal overflow, inside the viewport", wrap.sh <= wrap.ih && wrap.sw <= wrap.iw && wrap.fb <= wrap.ih, wrap);
   await metrics(1280, 800, false);
   await sleep(100);
-  eq("footer: data.json without a build leaves out that part", await footerOf("/footnodata.html"), ["Recipes 1.60.1.71140 · 1.12.5", [2, "undefined"]]);
-  eq("footer: odd builds (markup, a number) are left out, nothing injected", await footerOf("/footodd.html"), ["1.12.5", [2, "undefined"]]);
+  eq("footer: data.json without a build leaves out that part", await footerOf("/footnodata.html"), ["Recipes 1.60.1.71140 · 1.12.6", [2, "undefined"]]);
+  eq("footer: odd builds (markup, a number) are left out, nothing injected", await footerOf("/footodd.html"), ["1.12.6", [2, "undefined"]]);
   const errsFoot = consoleErrors.length;
-  eq("footer: recipes.json failed leaves out the Recipes part", await footerOf("/catfail.html"), ["WoW Forever 1.60.1.71139 · 1.12.5", [2, "undefined"]]);
+  eq("footer: recipes.json failed leaves out the Recipes part", await footerOf("/catfail.html"), ["WoW Forever 1.60.1.71139 · 1.12.6", [2, "undefined"]]);
   eq("no other console errors from the footer pages", consoleErrors.splice(errsFoot).filter((e) => !expected404(e)), []);
 
   // The list page: rows for the stored IDs, detail, remove, Clear, phone
@@ -1587,6 +1587,9 @@ async function main() {
         ["On the recipes page, click a recipe.", "In the recipe details, tick the box after its ID.", "Tick more recipes in the list.", "Click \"Add selected # to list\"."],
         "On this page, you can set the number of crafts for each recipe. \"Total reagents\" shows all the reagents that you need. \"Copy link\" gives a link to share your list.",
         "Back to the recipes"], [origin + "/", origin + "/"], true]);
+    const textOffset = (pane, sel) => `(() => { const p = document.getElementById('${pane}').getBoundingClientRect(), e = document.querySelector('${sel}'), t = e.getBoundingClientRect(), s = getComputedStyle(e); return [Math.round(t.left + parseFloat(s.paddingLeft) - p.left), Math.round(t.top + parseFloat(s.paddingTop) - p.top)]; })()`;
+    eq("list page: the empty list text starts at the same place in its pane as \"No recipe selected\" in the detail pane",
+      await ev(textOffset("list", "#listmsg .emptyhead")), await ev(textOffset("detail", "#detail .empty")));
     await S("Page.navigate", { url: origin + "/index.html" });
     await waitFor(`document.getElementById('listlink').textContent.endsWith('(0)')`, "index page after Clear");
     eq("index page: the list link shows (0) after Clear", await ev(`getComputedStyle(document.getElementById('listlink')).display !== 'none'`), true);

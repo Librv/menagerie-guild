@@ -278,7 +278,9 @@ h2.group { margin: 0; padding: 4px 8px; color: var(--gold); font-size: 15px; fon
 .sharebar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .sharebar[hidden] { display: none; }
 .nomatch a { color: var(--gold); }
-/* The help text of an empty list. */
+/* The help text of an empty list. Its padding is the one of "No recipe selected" (the 8px 12px of
+   the detail pane and the 8px of .empty): the list pane has no padding of its own. */
+#listmsg { padding: 16px 20px; }
 .nomatch p { margin: 0 0 8px; }
 .nomatch .emptyhead { color: var(--text); }
 .emptysteps { margin: 0 0 8px; padding-left: 22px; }
