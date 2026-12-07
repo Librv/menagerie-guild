@@ -51,7 +51,7 @@ if (!fs.existsSync(BROWSER)) {
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "guild-site-"));
 const siteDir = path.join(tmp, "site");
 fs.mkdirSync(siteDir);
-for (const f of ["common.js", "site.js", "site.css"]) fs.copyFileSync(path.join(ROOT, f), path.join(siteDir, f));
+for (const f of ["common.js", "site.js", "list.js", "site.css"]) fs.copyFileSync(path.join(ROOT, f), path.join(siteDir, f));
 // The real page reads the gist: point the data-url meta tag at the local fixture.
 const dataUrlMeta = /(<meta name="data-url" content=")[^"]*(")/;
 const indexHtml = fs.readFileSync(path.join(ROOT, "index.html"), "utf8");
@@ -59,15 +59,20 @@ if (!dataUrlMeta.test(indexHtml)) throw new Error("index.html has no data-url me
 // The ?v= query on common.js, site.js and site.css makes browsers drop their cached copy
 // on each release: it must match the version text.
 const pageVersion = (indexHtml.match(/<span id="site-version"[^>]*>([^<]+)</) || [])[1];
-for (const f of ["common.js", "site.js", "site.css"]) {
-  if (!pageVersion || !indexHtml.includes(`${f}?v=${pageVersion}"`)) throw new Error(`index.html: ${f} needs ?v=${pageVersion} (the footer site version)`);
+const listHtml = fs.readFileSync(path.join(ROOT, "list.html"), "utf8");
+for (const [page, html, files] of [["index.html", indexHtml, ["common.js", "site.js", "site.css"]], ["list.html", listHtml, ["common.js", "list.js", "site.css"]]]) {
+  for (const f of files) {
+    if (!pageVersion || !html.includes(`${f}?v=${pageVersion}"`)) throw new Error(`${page}: ${f} needs ?v=${pageVersion} (the footer site version)`);
+  }
 }
+if (!listHtml.includes(`<span id="site-version">${pageVersion}</span>`)) throw new Error("list.html: the footer site version differs from index.html");
 // The plain pages have no recipes-url meta tag: the flat list, as before the recipe gist. The cat pages have it.
 const recipesMeta = /<meta name="recipes-url" content="[^"]*">\n?/;
 const recipesUrlMeta = /(<meta name="recipes-url" content=")[^"]*(")/;
 if (!recipesUrlMeta.test(indexHtml)) throw new Error("index.html has no recipes-url meta tag");
 const plainHtml = indexHtml.replace(recipesMeta, "");
 fs.writeFileSync(path.join(siteDir, "index.html"), plainHtml.replace(dataUrlMeta, "$1data.json$2"));
+fs.writeFileSync(path.join(siteDir, "list.html"), listHtml.replace(recipesMeta, "").replace(dataUrlMeta, "$1data.json$2"));
 fs.copyFileSync(path.join(ROOT, "tests/site-fixture/recipes.json"), path.join(siteDir, "recipes.json"));
 fs.writeFileSync(path.join(siteDir, "recipes-bad.json"), JSON.stringify({ version: 1, professions: { 164: { categories: "x" } }, recipes: {} }));
 // Unusable recipes.json variants: ids that are strings (hostile "constructor"), an id that has no recipe entry, a recipe without a name.
@@ -1495,7 +1500,7 @@ async function main() {
     eq("recipes.json fails (" + page + "): flat list, no headers, no error box, status line says so",
       await flatState(), [["Copper Bracers", "Copper Mace", "Dual Thing"], 0, true, "3 recipes (recipe list not loaded)"]);
   }
-  // A recipes.json that never answers: typing meanwhile shows nothing, then the flat list comes within the timeout (4 s in site.js).
+  // A recipes.json that never answers: typing meanwhile shows nothing, then the flat list comes within the timeout (RECIPES_TIMEOUT_MS in common.js).
   const tHang = Date.now();
   await S("Page.navigate", { url: origin + "/cathang.html" });
   await waitFor(`document.getElementById('listmsg') && document.getElementById('listmsg').textContent === 'Loading...' && !document.getElementById('listmsg').hidden`, "loading line");
@@ -1529,6 +1534,116 @@ async function main() {
   const errsFoot = consoleErrors.length;
   eq("footer: recipes.json failed leaves out the Recipes part", await footerOf("/catfail.html"), ["WoW Forever 1.60.1.71139 · 1.12.0", [2, "undefined"]]);
   eq("no other console errors from the footer pages", consoleErrors.splice(errsFoot).filter((e) => !expected404(e)), []);
+
+  // The list page: rows for the stored IDs, detail, remove, Clear, phone
+  {
+    const LK = "mng.list.v1";
+    const lrows = () => ev(`[...document.querySelectorAll('#listbox .lrow')].map(r => [r.querySelector('.rname').textContent, r.querySelector('.rprof').textContent])`);
+    const stored = () => ev(`localStorage.getItem('${LK}')`);
+    const listPage = async (list) => {
+      await S("Page.navigate", { url: origin + "/index.html" });
+      await ev(`localStorage.setItem('${LK}', ${JSON.stringify(JSON.stringify(list))})`);
+      await S("Page.navigate", { url: origin + "/list.html" });
+      await waitFor(`document.getElementById('status').textContent !== ''`, "list page");
+    };
+    await listPage({ 3319: 1, 2663: 2, 2385: 1, 424242: 1 });
+    eq("list page: a row per known ID (name order, profession), the unknown ID is skipped", await lrows(),
+      [["Brown Linen Shirt", "Tailoring"], ["Copper Bracers", "Blacksmithing"], ["Copper Mace", "Blacksmithing"]]);
+    await click("#listbox .recipe", 1);
+    const lpDetail = await detailText();
+    check("list page: selecting a row shows its title, an ID line without tick or Add, reagents and known by",
+      (await detailName()) === "Copper Bracers" && lpDetail.includes("ID 2663") && lpDetail.includes("6x Item 2840") && lpDetail.includes("Known by:")
+        && (await ev(`document.querySelectorAll('#detail .idsel, #detail .seladd').length`)) === 0, lpDetail);
+    await click('#listbox .rremove[aria-label="Remove Copper Bracers"]');
+    eq("list page: [x] removes the row and the stored ID", [await lrows(), JSON.parse(await stored())],
+      [[["Brown Linen Shirt", "Tailoring"], ["Copper Mace", "Blacksmithing"]], { 3319: 1, 2385: 1, 424242: 1 }]);
+    await S("Page.navigate", { url: origin + "/list.html" });
+    await waitFor(`document.querySelector('#listbox .lrow')`, "list page after reload");
+    eq("list page: a reload keeps the list", (await lrows()).length, 2);
+    await click("#clear");
+    eq("list page: Clear empties the list, shows the empty message with a link home, hides Clear",
+      [await lrows(), JSON.parse(await stored()), await ev(`document.getElementById('listmsg').textContent`), await ev(`document.querySelector('#listmsg a').getAttribute('href')`), await ev(`document.getElementById('clear').hidden`)],
+      [[], {}, "Your list is empty. Back to the recipes", "index.html", true]);
+    await S("Page.navigate", { url: origin + "/index.html" });
+    await waitFor(`document.getElementById('listlink')`, "index page after Clear");
+    eq("index page: no List link after Clear", await ev(`getComputedStyle(document.getElementById('listlink')).display`), "none");
+    // Storage event from another tab: the rows follow, the detail of a kept selection stays
+    await listPage({ 3319: 1, 2663: 1, 2385: 1 });
+    await click("#listbox .recipe", 1);
+    await ev(`window.__dname = document.querySelector('#detail .dname')`);
+    const fromOtherTab = (list) => ev(`localStorage.setItem('${LK}', ${JSON.stringify(JSON.stringify(list))}); window.dispatchEvent(new StorageEvent('storage', { key: '${LK}' }))`);
+    const sameDetail = () => ev(`window.__dname === document.querySelector('#detail .dname')`);
+    const names2 = async () => (await lrows()).map((r) => r[0]);
+    await fromOtherTab({ 2663: 1, 3319: 1 });
+    eq("list page: a storage event re-renders the rows and keeps the detail of the unchanged selection",
+      [await names2(), await detailName(), await sameDetail(), await ev(`document.getElementById('status').textContent`)], [["Copper Bracers", "Copper Mace"], "Copper Bracers", true, "2 recipes"]);
+    await fromOtherTab({ 2663: 1 });
+    eq("list page: status says 1 recipe", await ev(`document.getElementById('status').textContent`), "1 recipe");
+    await fromOtherTab({ 3319: 1 });
+    eq("list page: a storage event that drops the selected recipe moves the selection and the detail",
+      [await names2(), await detailName(), await sameDetail()], [["Copper Mace"], "Copper Mace", false]);
+    // Keyboard: arrows, Home and End move the selection, Delete removes the selected row
+    await listPage({ 3319: 1, 2663: 1, 2385: 1 });
+    await ev(`document.querySelector('#listbox .recipe[tabindex="0"]').focus()`);
+    const cur = () => ev(`document.querySelector('#listbox .recipe[aria-current="true"]').querySelector('.rname').textContent`);
+    const seq = [];
+    for (const [k, vk] of [["ArrowDown", 40], ["ArrowDown", 40], ["ArrowDown", 40], ["Home", 36], ["End", 35], ["ArrowUp", 38], ["ArrowUp", 38], ["ArrowUp", 38]]) {
+      await key(k, k, vk);
+      seq.push(await cur());
+    }
+    eq("list page: ArrowDown/ArrowUp/Home/End move the selection and stop at the ends", seq,
+      ["Copper Bracers", "Copper Mace", "Copper Mace", "Brown Linen Shirt", "Copper Mace", "Copper Bracers", "Brown Linen Shirt", "Brown Linen Shirt"]);
+    eq("list page: the Tab stops are the selected row and its [x]",
+      await ev(`[...document.querySelectorAll('#listbox [tabindex="0"]')].map(e => e.className)`), ["recipe", "rremove"]);
+    await key("Delete", "Delete", 46);
+    eq("list page: Delete on the focused row removes it, the focus stays on a selected row",
+      [await names2(), JSON.parse(await stored()), await ev(`document.activeElement.getAttribute('aria-current')`), await cur()],
+      [["Copper Bracers", "Copper Mace"], { 2663: 1, 3319: 1 }, "true", "Copper Bracers"]);
+    // Stored data that is not a list of known IDs: no row, nothing injected
+    await listPage({ abc: 1, "<img src=x onerror=window.__xss=1>": 1, 2663: "<script>window.__xss=1</script>" });
+    eq("list page: hostile stored data shows no row and injects nothing",
+      [await lrows(), await ev(`document.querySelectorAll('#listbox *').length`), await ev(`typeof window.__xss`), await ev(`document.getElementById('listmsg').textContent.startsWith('Your list is empty')`)], [[], 0, "undefined", true]);
+    // Phone: a tap opens the detail, Back returns to the list
+    await listPage({ 3319: 1, 2663: 1 });
+    await metrics(375, 740, true);
+    await waitFor(`innerWidth === 375`, "phone size");
+    const lpView = () => ev(`[getComputedStyle(document.getElementById('list')).display !== 'none', getComputedStyle(document.getElementById('detail')).display !== 'none']`);
+    eq("375x740: list page shows the list only", await lpView(), [true, false]);
+    await click("#listbox .recipe", 1);
+    eq("375x740: a tap on a row opens the detail (with a history entry)", [await lpView(), await ev(`!!(history.state && history.state.detail)`), await detailName()], [[false, true], true, "Copper Mace"]);
+    await click("#detail .backbtn");
+    await waitFor(`getComputedStyle(document.getElementById('list')).display !== 'none'`, "list after Back");
+    eq("375x740: Back returns to the list", [await lpView(), await ev(`!!(history.state && history.state.detail)`)], [[true, false], false]);
+    const rowGeo = () => ev(`(() => { const r = document.querySelector('#listbox .lrow'), x = r.querySelector('.rremove').getBoundingClientRect(), n = r.querySelector('.rname').getBoundingClientRect(); const h = document.querySelector('header'), hr = h.getBoundingClientRect(); return {sw: document.documentElement.scrollWidth, iw: innerWidth, xw: x.width, xh: x.height, nameRight: n.right, xLeft: x.left, headFit: h.scrollWidth <= h.clientWidth && [...h.children].every((c) => c.hidden || (c.getBoundingClientRect().right <= hr.right + 0.5)) }; })()`);
+    for (const [w, h] of [[375, 740], [320, 640]]) {
+      await metrics(w, h, true);
+      await waitFor(`innerWidth === ${w}`, "phone size " + w);
+      const g = await rowGeo();
+      check(`${w}x${h}: list page has no horizontal overflow, the [x] tap target is at least 40px, the name does not reach the [x], the header fits`,
+        g.sw <= g.iw && g.xw >= 40 && g.xh >= 40 && g.nameRight <= g.xLeft + 0.5 && g.headFit, g);
+    }
+    await metrics(375, 740, true);
+    await waitFor(`innerWidth === 375`, "phone size");
+    await listPage({ 3319: 1, 2663: 1, 2385: 1 });
+    await click("#listbox .recipe", 1);
+    await click("#detail .backbtn");
+    await waitFor(`getComputedStyle(document.getElementById('list')).display !== 'none'`, "list after Back");
+    await click('#listbox .rremove[aria-label="Remove Copper Bracers"]');
+    eq("375x740: [x] on the selected row keeps the list view, selects the next row, adds no history entry",
+      [await lpView(), await ev(`!!(history.state && history.state.detail)`), await names2(), await detailName()], [[true, false], false, ["Brown Linen Shirt", "Copper Mace"], "Copper Mace"]);
+    // Phone: Clear is in the ID line of the detail, not in the header
+    const clearShown = () => ev(`[getComputedStyle(document.getElementById('clear')).display !== 'none', !!document.querySelector('#detail .idclear') && getComputedStyle(document.querySelector('#detail .idclear')).display !== 'none']`);
+    await click("#listbox .recipe", 0);
+    eq("375x740: Clear is in the detail ID line, not in the header", await clearShown(), [false, true]);
+    await click("#detail .idclear");
+    await waitFor(`!document.getElementById('listmsg').hidden`, "empty list after phone Clear");
+    eq("375x740: Clear in the detail empties the list and shows the list view", [await ev(`localStorage.getItem('${LK}')`), await lpView()], ["{}", [true, false]]);
+    await S("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
+    await waitFor(`innerWidth === 1280`, "desktop size");
+    await listPage({ 3319: 1, 2663: 1 });
+    eq("desktop: Clear is in the header, not in the detail ID line", await clearShown(), [true, false]);
+    await ev(`localStorage.removeItem('${LK}')`);
+  }
 
   // Malformed data.json: the error line shows, not a blank page
   await S("Page.navigate", { url: origin + "/bad.html" });

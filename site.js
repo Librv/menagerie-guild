@@ -3,10 +3,6 @@
 // The in-game paste line. Its length must stay <= 255 (chat line limit). Now 248.
 const SHARE_LINE = '/run local n,m=0,"" for _,i in ipairs(C_TradeSkillUI.GetAllRecipeIDs()) do if C_TradeSkillUI.GetRecipeInfo(i).learned then n=n+1 m=m..i.."," end end m=n..":"..m for i=1,#m,250 do C_ChatInfo.SendAddonMessage("MngH1Ash40B",m:sub(i,i+249),"GUILD") end';
 
-// Phone layout (the same query is in site.css): one pane at a time, list then detail.
-const PHONE_QUERY = "(max-width: 700px), (max-height: 500px)";
-const phone = window.matchMedia(PHONE_QUERY);
-
 let scrolledTab = null; // the tab last scrolled into view (the tab row scrolls sideways on phones)
 let currentTab = null; // profession ID string
 let query = "";
@@ -22,52 +18,6 @@ const SEARCH_ALL_KEY = "mng.searchAll";
 const SEARCH_UNLEARNED_KEY = "mng.searchUnlearned";
 const NOT_LEARNED = "notlearned";
 const UNLEARNED_CAT = "u:";
-function professionList() {
-  return Object.keys(data.professions)
-    .map((id) => ({ id, name: data.professions[id] }))
-    .sort(byName);
-}
-
-// Recipes known by anyone in a profession, with who knows each.
-function recipesOf(profId) {
-  const map = new Map();
-  for (const member of Object.keys(data.members)) {
-    const m = data.members[member];
-    const p = isObj(m) ? m[profId] : null;
-    if (!isObj(p)) continue;
-    for (const rid of Array.isArray(p.recipes) ? p.recipes : []) {
-      if (!map.has(rid)) map.set(rid, []);
-      map.get(rid).push({ name: member, savedAt: p.savedAt, manual: false });
-    }
-    // Hand-added recipes: {"<spellID>": <epoch seconds>}, 0 = time unknown.
-    // Keys that are not numeric are skipped; a bad time shows as "?".
-    if (isObj(p.added)) {
-      for (const [key, t] of Object.entries(p.added)) {
-        if (!/^\d+$/.test(key)) continue;
-        const rid = Number(key);
-        if (!map.has(rid)) map.set(rid, []);
-        map.get(rid).push({ name: member, savedAt: Number.isFinite(t) && t > 0 ? t : NaN, manual: true });
-      }
-    }
-  }
-  return [...map.entries()]
-    .map(([rid, knownBy]) => {
-      const info = recipeInfo(rid);
-      // Oldest first; a missing or invalid date goes last; ties by name, then the scan line before the hand-added one.
-      const ts = (k) => (Number.isFinite(k.savedAt) ? k.savedAt : Infinity);
-      knownBy.sort((a, b) => (ts(a) === ts(b) ? 0 : ts(a) > ts(b) ? 1 : -1) || byName(a, b) || a.manual - b.manual);
-      return { ...info, knownBy };
-    })
-    .sort(byName);
-}
-
-// Recipe of recipes.json that no member knows. Same fields as a data.json recipe.
-function unknownRecipe(id) {
-  const d = dbRecipe(id);
-  if (!d) return null;
-  return { id, name: d.name, r: recipeFromDb(d), knownBy: [], unknown: true, desc: descOf(d) };
-}
-
 const catName = (n) => (n === "SEASON OF DISCOVERY" ? "Season of Discovery" : n);
 
 // A profession as categories in the order of recipes.json:
@@ -202,26 +152,6 @@ function newestSave(profId) {
   return max;
 }
 
-// Rows get their icon and name color from Wowhead only when they scroll into
-// view (root: the list pane). Until then: placeholder icon, default color.
-let rowObserver = null;
-
-function watchRow(row, ref) {
-  if (!validRef(ref) || !rowObserver) return;
-  row.dataset.item = ref;
-  rowObserver.observe(row);
-}
-
-function rowSeen(row) {
-  const id = refFromText(row.dataset.item);
-  getItem(id).then((e) => {
-    if (!e || !row.isConnected) return;
-    showIcon(row.querySelector(".iconframe"), e, "small");
-    const c = whClass(e);
-    if (c) row.querySelector(".rname").classList.add(c);
-  });
-}
-
 function buildRow(item, idx) {
   const row = el("button", item.rec.unknown ? "recipe unknown" : "recipe");
   // A span, not an input: a checkbox inside a button is invalid HTML. It only
@@ -265,25 +195,6 @@ const selection = new Set();
 let shownIds = []; // IDs of the rows the list shows, folded categories too
 
 const copyLabel = () => "Copy " + selection.size + (selection.size === 1 ? " ID" : " IDs");
-
-// Writes text to the clipboard and shows "Copied" or "Copy failed" on the button
-// for a moment, then its normal label (a function: the label can change meanwhile).
-function copyWithFeedback(btn, text, label) {
-  btn.addEventListener("click", async () => {
-    let msg = "Copied";
-    try {
-      await navigator.clipboard.writeText(text());
-    } catch (e) { msg = "Copy failed"; }
-    btn.textContent = msg;
-    flash(btn, () => { btn.textContent = label(); }, 1500);
-  });
-}
-
-// Runs restore after ms. A new call for the same owner restarts the wait.
-function flash(owner, restore, ms) {
-  clearTimeout(owner._flash);
-  owner._flash = setTimeout(restore, ms);
-}
 
 function toggleTick(id) {
   if (!selection.delete(id)) selection.add(id);
@@ -428,70 +339,6 @@ function idLine(id) {
   return line;
 }
 
-// Phone layout: #app has the class showdetail while the detail shows. The
-// detail view has a history entry (state {detail: true}), so the phone's back
-// button returns to the list.
-let listTop = 0; // scrollTop of the list when the detail opened (a hidden list loses it)
-let pendingBack = false; // a history.back() that we started has not fired its popstate yet
-
-function openDetail() {
-  if (!phone.matches) return;
-  const app = $("app");
-  if (!app.classList.contains("showdetail")) listTop = $("list").scrollTop;
-  app.classList.add("showdetail");
-  // While a back is pending, onPopState pushes the entry when it arrives.
-  if (!pendingBack && !(history.state && history.state.detail)) history.pushState({ detail: true }, "");
-  $("detail").scrollTop = 0;
-}
-
-function closeDetail() {
-  const app = $("app");
-  if (!app.classList.contains("showdetail")) return;
-  app.classList.remove("showdetail");
-  $("list").scrollTop = listTop;
-  const row = $("listbox").querySelector('.recipe[aria-selected="true"]');
-  if (row) row.focus({ preventScroll: true });
-}
-
-// Removes the detail entry from the history. history.back() is async: pendingBack
-// marks the popstate it causes. history.state changes only at that popstate, so a
-// second call before it would go back one entry too far.
-function dropDetailEntry() {
-  if (pendingBack || !(history.state && history.state.detail)) return;
-  pendingBack = true;
-  history.back();
-}
-
-// A render (tab, search, filter) shows the list: the old detail is gone.
-function leaveDetail() {
-  const app = $("app");
-  if (!app.classList.contains("showdetail")) return;
-  app.classList.remove("showdetail");
-  dropDetailEntry();
-}
-
-function onPopState() {
-  if (pendingBack) {
-    // The popstate of our own back. A detail that opened meanwhile gets its entry now.
-    pendingBack = false;
-    if ($("app").classList.contains("showdetail")) history.pushState({ detail: true }, "");
-    return;
-  }
-  // A detail entry that the page does not show (forward, reload) becomes a plain entry.
-  if (history.state && history.state.detail) history.replaceState(null, "");
-  closeDetail();
-}
-
-function backButton() {
-  const b = el("button", "backbtn", "← Back to list");
-  b.type = "button";
-  b.addEventListener("click", () => {
-    closeDetail();
-    dropDetailEntry();
-  });
-  return b;
-}
-
 function renderDetail() {
   const box = $("detail");
   box.textContent = "";
@@ -514,33 +361,9 @@ function renderDetail() {
   const ref = whRefOfRecipe(rec);
   box.appendChild(detailTitle(rec, ref));
   box.appendChild(idLine(rec.id));
-  const itemRow = el("div", "itemrow");
-  const bigIcon = iconFrame("", "large");
-  itemRow.appendChild(bigIcon);
-  box.appendChild(itemRow);
-  // The addon tip shows while Wowhead loads and when it has no data.
-  const fallback = addonTipBox(rec);
-  if (fallback) itemRow.appendChild(fallback);
-  withItem(ref, true, alive, (e) => {
-    showIcon(bigIcon, e, "large");
-    const wt = wtipOf(ref);
-    if (!wt) return;
-    const wb = wowheadTipBox(wt);
-    if (fallback) fallback.replaceWith(wb); else itemRow.appendChild(wb);
-  });
-  const req = requiresLine(rec.id, alive);
-  if (req) box.appendChild(req);
+  itemSection(box, rec, ref, alive);
   reagentsSection(box, rec, alive);
   knownBySection(box, rec);
-}
-
-// Scroll only the list pane, never the page.
-function scrollRowIntoView(row) {
-  const list = $("list");
-  const lr = list.getBoundingClientRect();
-  const rr = row.getBoundingClientRect();
-  if (rr.top < lr.top) list.scrollTop -= lr.top - rr.top;
-  else if (rr.bottom > lr.bottom) list.scrollTop += rr.bottom - lr.bottom;
 }
 
 function select(idx, focus, scroll) {
@@ -756,113 +579,8 @@ function setupShare() {
   });
 }
 
-const LIST_MIN = 200;
-const DETAIL_MIN = 300;
-const SPLITTER_W = 6;
-const WIDTH_KEY = "menagerie.listWidth";
-const KEY_STEP = 2; // percent of the pane width per arrow key press
-
-// List width as a percentage of the panes box. `wanted` is the user's choice:
-// only dragging, keys and the stored value change it. The shown width is
-// `wanted` clamped to the current window, so a small window never overwrites it.
-function setupSplitter() {
-  const bar = $("splitter");
-  const panes = $("panes");
-  const stacked = phone;
-  let wanted = null;
-  const total = () => panes.clientWidth;
-  const bounds = () => {
-    const w = total();
-    const min = LIST_MIN;
-    return { w, min, max: Math.max(min, w - SPLITTER_W - DETAIL_MIN) };
-  };
-  const clamp = (px) => {
-    const { min, max } = bounds();
-    return Math.max(min, Math.min(max, px));
-  };
-  const render = () => {
-    const { w, min, max } = bounds();
-    if (!w || wanted === null || stacked.matches) return;
-    panes.style.setProperty("--list-w", (clamp((wanted / 100) * w) / w) * 100 + "%");
-    bar.setAttribute("aria-valuenow", String(Math.round(Math.max(min, Math.min(max, (wanted / 100) * w)) / w * 100)));
-    bar.setAttribute("aria-valuemin", String(Math.round((min / w) * 100)));
-    bar.setAttribute("aria-valuemax", String(Math.round((max / w) * 100)));
-  };
-  const choose = (px) => {
-    const w = total();
-    if (!w || stacked.matches) return;
-    wanted = (clamp(px) / w) * 100;
-    render();
-  };
-  const save = () => {
-    if (wanted === null) return;
-    try { localStorage.setItem(WIDTH_KEY, String(wanted)); } catch (e) { /* storage blocked: width just is not kept */ }
-  };
-  try {
-    const stored = Number(localStorage.getItem(WIDTH_KEY));
-    if (Number.isFinite(stored) && stored > 0 && stored < 100) wanted = stored;
-  } catch (e) { /* ignore */ }
-  const current = () => $("list").getBoundingClientRect().width;
-  if (wanted === null) choose(current());
-  else render();
-  window.addEventListener("resize", render);
-
-  let drag = null;
-  bar.addEventListener("pointerdown", (e) => {
-    if (e.button !== 0) return;
-    e.preventDefault();
-    bar.setPointerCapture(e.pointerId);
-    drag = { x: e.clientX, w: current() };
-    bar.classList.add("dragging");
-    document.body.classList.add("resizing");
-  });
-  bar.addEventListener("pointermove", (e) => {
-    if (drag) choose(drag.w + e.clientX - drag.x);
-  });
-  const end = () => {
-    bar.classList.remove("dragging");
-    document.body.classList.remove("resizing");
-    if (!drag) return;
-    drag = null;
-    save();
-  };
-  bar.addEventListener("pointerup", end);
-  bar.addEventListener("pointercancel", end);
-  bar.addEventListener("lostpointercapture", end);
-  window.addEventListener("blur", end);
-  bar.addEventListener("keydown", (e) => {
-    const { w, min, max } = bounds();
-    if (stacked.matches) return;
-    let px;
-    if (e.key === "ArrowLeft") px = current() - (w * KEY_STEP) / 100;
-    else if (e.key === "ArrowRight") px = current() + (w * KEY_STEP) / 100;
-    else if (e.key === "Home") px = min;
-    else if (e.key === "End") px = max;
-    else return;
-    e.preventDefault();
-    choose(px);
-    save();
-  });
-}
-
-// The footer shows the game build of each file, before the static site version. A build
-// that is not dotted digits (or is missing) is left out, with its separator.
-function showBuilds() {
-  const ok = (b) => typeof b === "string" && /^\d+(\.\d+)+$/.test(b);
-  const parts = [];
-  if (ok(data.build)) parts.push("WoW Forever " + data.build);
-  if (recipesDb && ok(recipesDb.build)) parts.push("Recipes " + recipesDb.build);
-  $("builds").textContent = parts.map((p) => p + " · ").join("");
-}
-
 async function init() {
-  window.addEventListener("popstate", onPopState);
-  if (history.state && history.state.detail) history.replaceState(null, "");
-  phone.addEventListener("change", () => {
-    if (phone.matches) return;
-    closeDetail();
-    dropDetailEntry();
-  });
+  setupPhoneDetail();
   setupShare();
   setupSplitter();
   updateListLink();
@@ -943,11 +661,7 @@ async function init() {
   showBuilds();
   // Every profession of recipes.json gets a tab, also when no member has it
   // (then all its recipes are in "Not learned").
-  if (recipesDb) {
-    for (const [id, p] of Object.entries(recipesDb.professions)) {
-      if (!Object.hasOwn(data.professions, id) && p.categories.some((c) => c.recipes.length)) data.professions[id] = p.name;
-    }
-  }
+  addDbProfessions();
   const profs = professionList();
   currentTab = profs.length ? profs[0].id : null;
   render();

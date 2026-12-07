@@ -106,7 +106,7 @@ h2.group { margin: 0; padding: 4px 8px; color: var(--gold); font-size: 15px; fon
 .recipe.unknown .iconframe { opacity: 0.5; }
 .recipe:nth-of-type(even) { background: var(--stripe); }
 .recipe:hover { background: var(--hover); }
-.recipe[aria-selected="true"] { background: var(--selected); border-left-color: var(--gold); color: #ffffff; font-weight: 700; }
+.recipe[aria-selected="true"], .recipe[aria-current="true"] { background: var(--selected); border-left-color: var(--gold); color: #ffffff; font-weight: 700; }
 .recipe:focus-visible { outline: 1px solid var(--gold); outline-offset: -1px; }
 .nomatch, .empty { color: var(--dim); padding: 8px; }
 .dname { margin: 0 0 8px; color: #ffffff; font-size: 28px; line-height: 1.2; font-weight: 400; }
@@ -219,7 +219,7 @@ h2.group { margin: 0; padding: 4px 8px; color: var(--gold); font-size: 15px; fon
 /* The share toggle is for phones: on desktop the share block always shows everything. */
 .sharetoggle { display: none; }
 .backbtn { display: none; }
-/* Phone layout: the same query is PHONE_QUERY in site.js. The panes show the list or the
+/* Phone layout: the same query is PHONE_QUERY in common.js. The panes show the list or the
    detail (#app.showdetail), never both. #app stays a 100dvh column, the pane scrolls inside. */
 @media (max-width: 700px), (max-height: 500px) {
   #app { padding: 12px 12px 6px; }
@@ -262,3 +262,21 @@ h2.group { margin: 0; padding: 4px 8px; color: var(--gold); font-size: 15px; fon
   .share.open { grid-column: 1 / -1; grid-row: 2; }
 }
 .sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+/* The list page: a row is the recipe button and the remove button side by side. */
+.clearbtn { margin-left: auto; }
+.idclear { display: none; }
+.nomatch a { color: var(--gold); }
+.lrow { display: flex; align-items: stretch; }
+.lrow:nth-child(even) { background: var(--stripe); }
+.lrow:has(.recipe[aria-current="true"]) { background: var(--selected); }
+.lrow .recipe { display: flex; align-items: center; flex: 1; min-width: 0; width: auto; }
+.lrow .rname { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rprof { margin-left: auto; padding-left: 8px; color: var(--dim); font-size: 13px; font-weight: 400; white-space: nowrap; }
+.rremove { flex: none; border: 0; background: transparent; padding: 0 10px; color: var(--dim); font-size: 18px; line-height: 1; }
+.rremove:hover, .rremove:focus-visible { color: var(--gold); }
+@media (max-width: 700px), (max-height: 500px) {
+  .rremove { min-width: 40px; }
+  /* Phones: Clear is in the ID line of the detail, not in the header. */
+  .clearbtn { display: none; }
+  .idclear { display: inline-block; }
+}

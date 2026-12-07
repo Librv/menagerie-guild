@@ -54,7 +54,7 @@ function recipeName(id, data, recipes) {
   return ok(r) ? r.name : ok(d) ? d.name : "Recipe " + id;
 }
 
-// Same rule as recipesOf in site.js, for every profession of every member.
+// Same rule as recipesOf in common.js, for every profession of every member.
 function knownBy(id, data) {
   const list = [];
   const members = isObj(data.members) ? data.members : {};
