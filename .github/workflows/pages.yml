@@ -26,7 +26,7 @@ jobs:
       - name: Assemble the site
         run: |
           mkdir _site
-          cp index.html site.js site.css _site/
+          cp index.html common.js site.js site.css _site/
       - name: Build the share pages
         run: node tools/build-pages.mjs _site
       - uses: actions/upload-pages-artifact@v5

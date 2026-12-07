@@ -46,7 +46,7 @@ function cutBytes(s, max) {
   return out + "…";
 }
 
-// Same rule as recipeInfo in site.js: data.json name first, then recipes.json.
+// Same rule as recipeInfo in common.js: data.json name first, then recipes.json.
 function recipeName(id, data, recipes) {
   const r = isObj(data.recipes) && Object.hasOwn(data.recipes, id) ? data.recipes[id] : null;
   const d = recipes.recipes[id];
@@ -104,7 +104,7 @@ function page(id, name, names, item) {
     ["og:site_name", SITE_NAME],
     ["og:type", "website"],
   ].map(([k, v]) => `<meta property="${k}" content="${escAttr(v)}">`);
-  // Same rule as validQuality in site.js.
+  // Same rule as validQuality in common.js.
   if (isObj(item) && Number.isInteger(item.quality) && item.quality >= 0 && item.quality <= 10) {
     meta.push(`<meta name="theme-color" content="${QUALITY_COLOR[item.quality]}">`);
   }
