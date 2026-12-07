@@ -1661,6 +1661,72 @@ async function main() {
     await listPage({ 2385: 5000, 7623: 0, 2663: 2 });
     eq("list page: stored crafts over the maximum show 999, 0 drops the entry",
       [await lrows(), await rowCrafts()], [[["Brown Linen Shirt", "Tailoring"], ["Copper Bracers", "Blacksmithing"]], ["999", "2"]]);
+    // Share link: encode/decode, Copy link, the shared view, Save and Add
+    eq("share code: sorted, the first ID then deltas, base36", await ev(`encodeIds([3319, 2385, 2663, 2385])`), "1u9.7q.i8");
+    const decoded = [];
+    for (const code of ["1u9.7q.i8", "", "1u9.zz!.0.7q..7q", "1u9.2gosa7pa2gw", "1u9.01u", "1U9", "2gosa7pa2gv.1", "-1.1u9", "1u9.7q.i8."]) decoded.push(await ev(`decodeIds(${JSON.stringify(code)})`));
+    eq("share code: bad parts (garbage, empty, zero or repeated delta, overflow, leading zero, uppercase, negative, sum past the safe maximum) are skipped, not thrown; a dot at the end is not a bad part",
+      decoded, [{ ids: [2385, 2663, 3319], bad: 0 }, { ids: [], bad: 1 }, { ids: [2385, 2663, 2941], bad: 3 }, { ids: [2385], bad: 1 }, { ids: [2385], bad: 1 }, { ids: [], bad: 1 }, { ids: [9007199254740991], bad: 1 }, { ids: [2385], bad: 1 }, { ids: [2385, 2663, 3319], bad: 0 }]);
+    const sharedPage = async (own, code) => {
+      await S("Page.navigate", { url: origin + "/index.html" });
+      await ev(`localStorage.setItem('${LK}', ${JSON.stringify(JSON.stringify(own))})`);
+      await S("Page.navigate", { url: origin + "/list.html" + (code === null ? "" : "?l=" + code) });
+      await waitFor(`document.getElementById('status').textContent !== ''`, "shared page");
+    };
+    const shown = (sel) => ev(`document.querySelectorAll(${JSON.stringify(sel)}).length`);
+    const vis = (id) => ev(`getComputedStyle(document.getElementById('${id}')).display !== 'none'`);
+    await listPage({ 2385: 1, 3319: 2, 2663: 1 });
+    await ev(`window.__copied = []; Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: (v) => { window.__copied.push(v); return Promise.resolve(); } } })`);
+    await click("#copylink");
+    await waitFor(`document.getElementById('copylink').textContent === 'Copied'`, "Copy link Copied label");
+    const copiedUrl = (await ev(`window.__copied`))[0];
+    eq("Copy link copies a list.html URL whose code decodes to the list, without the crafts",
+      [copiedUrl.startsWith(origin + "/list.html?l="), await ev(`decodeIds(${JSON.stringify(new URL(copiedUrl).searchParams.get("l"))})`)], [true, { ids: [2385, 2663, 3319], bad: 0 }]);
+    await click("#clear");
+    eq("Copy link is hidden while the list is empty", await vis("copylink"), false);
+    // The shared view: unknown IDs and bad parts are skipped with a note
+    const own = { 7623: 3, 2663: 5 };
+    const ownText = JSON.stringify(own);
+    await sharedPage(own, "1u9.7q.i8.zz!.1.2gosa7pa2gw");
+    eq("shared view: only the shared known recipes, no [x], no Clear, no Copy link, Save and Add shown, the note counts the skipped",
+      [await lrows(), await shown("#listbox .rremove"), await vis("clear"), await vis("copylink"), await vis("saveshared"), await vis("addshared"), await ev(`document.getElementById('sharemsg').textContent`)],
+      [[["Brown Linen Shirt", "Tailoring"], ["Copper Bracers", "Blacksmithing"], ["Copper Mace", "Blacksmithing"]], 0, false, false, true, true,
+        "Shared list. Crafts you change here are not saved. 3 recipes in the link were not found."]);
+    await click("#listbox .recipe", 1);
+    await typeCrafts("#listbox input.crafts", 0, "4");
+    await key("Delete", "Delete", 46);
+    eq("shared view: crafts start at 1, a crafts edit shows in row, detail and totals, Delete removes nothing, no Clear in the detail, the own list is untouched",
+      [await rowCrafts(), await detailCrafts(), await totalsLines(), await shown("#listbox .lrow"), await shown("#detail .idclear"), await stored()],
+      [["4", "1", "1"], "1", ["8x Bolt of Linen Cloth", "6x Item 2840"], 3, 0, ownText]);
+    await ev(`document.querySelectorAll('#listbox input.crafts')[1].focus()`);
+    await typeCrafts("#detail input.crafts", 0, "2");
+    eq("shared view: a crafts edit in the detail updates the row and still leaves the own list untouched", [await rowCrafts(), await stored()], [["4", "2", "1"], ownText]);
+    await sharedPage(own, "1u9.7q.i8");
+    await typeCrafts("#listbox input.crafts", 0, "4");
+    let addFailed, saveFailed;
+    await ev(`window.__setItem = Storage.prototype.setItem; Storage.prototype.setItem = () => { throw new Error('quota'); }`);
+    try {
+      await click("#addshared");
+      addFailed = [await ev(`document.getElementById('addshared').textContent`), await ev(`location.search`), await shown("#listbox .rremove")];
+      await click("#saveshared");
+      saveFailed = await ev(`document.getElementById('saveshared').textContent`);
+    } finally {
+      await ev(`Storage.prototype.setItem = window.__setItem`);
+    }
+    eq("shared view: a refused write shows Add failed or Save failed and stays in the shared view", [addFailed, saveFailed, await stored()], [["Add failed", "?l=1u9.7q.i8", 0], "Save failed", ownText]);
+    await click("#addshared");
+    eq("Add to my list: adds the shared IDs with their shown crafts, keeps the own entries and their crafts, drops ?l=, switches to the own view",
+      [JSON.parse(await stored()), await ev(`location.search`), await shown("#listbox .rremove"), await vis("sharebar"), await vis("copylink")],
+      [{ 2385: 4, 2663: 5, 3319: 1, 7623: 3 }, "", 4, false, true]);
+    await sharedPage(own, "1u9.7q.i8");
+    await typeCrafts("#listbox input.crafts", 2, "7");
+    await click("#saveshared");
+    eq("Save as my list: replaces the own list with the shared IDs and the shown crafts, drops ?l=, switches to the own view",
+      [JSON.parse(await stored()), await ev(`location.search`), (await lrows()).length, await shown("#listbox .rremove")], [{ 2385: 1, 2663: 1, 3319: 7 }, "", 3, 3]);
+    await sharedPage({ 2385: 2 }, "zz!");
+    eq("shared view with only a bad code: no rows, the note, no Save or Add, the own list untouched",
+      [await lrows(), await vis("saveshared"), await vis("addshared"), await ev(`document.getElementById('sharemsg').textContent`), await stored()],
+      [[], false, false, "Shared list. Crafts you change here are not saved. 1 recipe in the link was not found.", '{"2385":2}']);
     // Phone: a tap opens the detail, Back returns to the list
     await listPage({ 3319: 1, 2663: 1 });
     await metrics(375, 740, true);
@@ -1696,6 +1762,12 @@ async function main() {
     await click("#detail .idclear");
     await waitFor(`!document.getElementById('listmsg').hidden`, "empty list after phone Clear");
     eq("375x740: Clear in the detail empties the list and shows the list view", [await ev(`localStorage.getItem('${LK}')`), await lpView()], ["{}", [true, false]]);
+    await sharedPage({}, "1u9.7q");
+    await click("#listbox .recipe", 0);
+    await click("#detail .backbtn");
+    await waitFor(`getComputedStyle(document.getElementById('list')).display !== 'none'`, "list after Back");
+    await click("#saveshared");
+    eq("375x740: after Save the detail of the selected row has the Clear list button", [await ev(`location.search`), await shown("#detail .idclear")], ["", 1]);
     await S("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
     await waitFor(`innerWidth === 1280`, "desktop size");
     await listPage({ 3319: 1, 2663: 1 });

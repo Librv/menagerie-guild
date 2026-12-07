@@ -16,8 +16,14 @@
   <header>
     <h1>Consumable list</h1>
     <a class="listlink" href="index.html">Back to the recipes</a>
+    <button type="button" id="copylink" hidden>Copy link</button>
     <button type="button" id="clear" class="clearbtn" hidden>Clear</button>
   </header>
+  <div id="sharebar" class="sharebar" hidden>
+    <span id="sharemsg"></span>
+    <button type="button" id="saveshared">Save as my list</button>
+    <button type="button" id="addshared">Add to my list</button>
+  </div>
   <div id="status" class="sr-only" role="status"></div>
   <div id="error" class="error" hidden></div>
   <main id="panes" class="panes">

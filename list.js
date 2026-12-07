@@ -4,6 +4,9 @@ let entries = []; // [{prof, rec}] one per list entry that data knows, in name o
 let selected = -1; // index into entries
 let selectedId = null; // recipe ID of the selected row (kept over a render)
 
+// A shared view (list.html?l=<code>): {crafts: {id: n}, missing: n}, kept in memory only. null: the own list.
+let shared = null;
+
 let index = null; // every recipe that data and recipes.json know, by ID; built once, at the first render
 
 // The first profession that has the recipe.
@@ -25,6 +28,51 @@ function buildIndex() {
   return index;
 }
 
+// The list of the view: the shared one in memory, or the saved own list.
+function viewList() {
+  return shared ? { ...shared.crafts } : listRead();
+}
+
+// Stores the list of the view. Returns false when the storage refuses the write.
+function viewWrite(list) {
+  if (shared) {
+    shared.crafts = list;
+    return true;
+  }
+  return listWrite(list);
+}
+
+// The share code of IDs: sorted, the first ID then the deltas, each in base36, joined with ".".
+function encodeIds(ids) {
+  const sorted = [...new Set(ids.map(Number))].sort((a, b) => a - b);
+  return sorted.map((n, i) => (i ? n - sorted[i - 1] : n).toString(36)).join(".");
+}
+
+// The IDs of a share code and the number of parts that were skipped. A part that is not canonical
+// base36, is not a whole number up to Number.MAX_SAFE_INTEGER, or does not move the ID up is skipped.
+function decodeIds(code) {
+  const ids = [];
+  let bad = 0;
+  let prev = 0;
+  // A chat client can add a "." at the end of a link: that empty last part is not a bad part.
+  for (const part of code.replace(/\.$/, "").split(".")) {
+    const n = /^[0-9a-z]+$/.test(part) ? parseInt(part, 36) : 0;
+    const id = prev + n;
+    if (!Number.isSafeInteger(n) || n < 1 || n.toString(36) !== part || !Number.isSafeInteger(id)) {
+      bad++;
+      continue;
+    }
+    prev = id;
+    ids.push(id);
+  }
+  return { ids, bad };
+}
+
+// The URL of the shared view of the entries.
+function shareUrl() {
+  return location.href.split(/[?#]/)[0] + "?l=" + encodeIds(entries.map((x) => x.rec.id));
+}
+
 // Writes the list and shows it again. A refused write shows an error.
 function save(list) {
   const saved = listWrite(list);
@@ -44,7 +92,7 @@ function showList() {
 }
 
 function removeId(id) {
-  const list = listRead();
+  const list = viewList();
   delete list[id];
   save(list);
 }
@@ -69,18 +117,21 @@ function buildRow(item, idx) {
   crafts.tabIndex = -1; // a Tab stop only beside the selected row (see select)
   // Editing a row selects it, so the detail shows what the number is for.
   crafts.addEventListener("focus", () => { if (selected !== idx) select(idx); });
-  const rm = el("button", "rremove", "×");
-  rm.type = "button";
-  rm.tabIndex = -1; // a Tab stop only beside the selected row (see select)
-  rm.setAttribute("aria-label", "Remove " + rec.name);
-  rm.addEventListener("click", () => removeId(String(rec.id)));
-  wrap.append(row, crafts, rm);
+  wrap.append(row, crafts);
+  if (!shared) {
+    const rm = el("button", "rremove", "×");
+    rm.type = "button";
+    rm.tabIndex = -1; // a Tab stop only beside the selected row (see select)
+    rm.setAttribute("aria-label", "Remove " + rec.name);
+    rm.addEventListener("click", () => removeId(String(rec.id)));
+    wrap.append(rm);
+  }
   return wrap;
 }
 
 // The crafts of a list entry, 1 when the ID is not in the list.
 function craftsOf(id) {
-  return listRead()[id] || 1;
+  return viewList()[id] || 1;
 }
 
 // A small number input for the crafts of the recipe with this ID. Its value is checked when it is committed.
@@ -101,10 +152,10 @@ function craftsInput(id, label) {
 // or a refused write goes back to the last valid value. The rows, the detail and the totals follow.
 function setCrafts(id, text) {
   const n = /^\d+$/.test(text.trim()) ? Number(text) : 0;
-  const list = listRead();
+  const list = viewList();
   if (list[id] !== undefined && n >= 1 && n <= LIST_MAX_CRAFTS && n !== list[id]) {
     list[id] = n;
-    if (listWrite(list)) $("error").hidden = true;
+    if (viewWrite(list)) $("error").hidden = true;
     else showError("Could not save the list");
   }
   const now = craftsOf(id);
@@ -121,10 +172,12 @@ function idLine(id) {
   btn.type = "button";
   copyWithFeedback(btn, () => String(id), () => "Copy");
   line.appendChild(btn);
-  const clear = el("button", "idcopy idclear", "Clear list");
-  clear.type = "button";
-  clear.addEventListener("click", () => save({}));
-  line.appendChild(clear);
+  if (!shared) {
+    const clear = el("button", "idcopy idclear", "Clear list");
+    clear.type = "button";
+    clear.addEventListener("click", () => save({}));
+    line.appendChild(clear);
+  }
   return line;
 }
 
@@ -180,7 +233,7 @@ function renderTotals() {
   if (!entries.length) return;
   const token = ++totalsToken;
   const alive = () => token === totalsToken;
-  const list = listRead();
+  const list = viewList();
   const sums = new Map(); // reagent ID -> {n, rec}
   let incomplete = false;
   for (const { rec } of entries) {
@@ -232,7 +285,7 @@ function render() {
   }, { root: list.querySelector(".listscroll") });
   if (!index) index = buildIndex();
   // An ID that data does not know is skipped.
-  entries = Object.keys(listRead()).map((id) => index.get(id)).filter((x) => x);
+  entries = Object.keys(viewList()).map((id) => index.get(id)).filter((x) => x);
   entries.sort((a, b) => byName(a.rec, b.rec));
   box.textContent = "";
   entries.forEach((item, i) => box.appendChild(buildRow(item, i)));
@@ -240,13 +293,21 @@ function render() {
   const msg = $("listmsg");
   msg.textContent = "";
   if (!entries.length) {
-    msg.append("Your list is empty. ");
+    msg.append(shared ? "No recipes in this link. " : "Your list is empty. ");
     const a = el("a", "", "Back to the recipes");
     a.href = "index.html";
     msg.appendChild(a);
   }
   msg.hidden = entries.length > 0;
-  $("clear").hidden = !entries.length;
+  $("clear").hidden = !!shared || !entries.length;
+  $("copylink").hidden = !!shared || !entries.length;
+  $("sharebar").hidden = !shared;
+  if (shared) {
+    const n = shared.missing;
+    $("sharemsg").textContent = "Shared list. Crafts you change here are not saved."
+      + (n ? " " + (n === 1 ? "1 recipe in the link was" : n + " recipes in the link were") + " not found." : "");
+    $("saveshared").hidden = $("addshared").hidden = !entries.length;
+  }
   $("status").textContent = entries.length === 1 ? "1 recipe" : entries.length ? entries.length + " recipes" : "No recipes";
   const at = selectedId === null ? -1 : entries.findIndex((x) => String(x.rec.id) === selectedId);
   if (at < 0) leaveDetail();
@@ -261,15 +322,39 @@ function showError(msg) {
   e.hidden = false;
 }
 
+// Leaves the shared view for the own list (the link's ?l= goes from the address).
+function leaveShared() {
+  shared = null;
+  shownCrafts = 0; // rebuild the detail: the own view adds the phone "Clear list"
+  history.replaceState(history.state, "", location.pathname);
+  showList();
+}
+
+// A button of the shared view that writes the own list. A refused write keeps the view.
+function sharedButton(btn, label, failed, build) {
+  btn.addEventListener("click", () => {
+    if (!shared) return;
+    if (!listWrite(build(listRead(), shared.crafts))) {
+      btn.textContent = failed;
+      flash(btn, () => { btn.textContent = label; }, 1500);
+      return;
+    }
+    leaveShared();
+  });
+}
+
 async function init() {
   setupPhoneDetail();
   setupSplitter();
   $("clear").addEventListener("click", () => save({}));
-  window.addEventListener("storage", (e) => { if (e.key === LIST_KEY || e.key === null) showList(); });
+  copyWithFeedback($("copylink"), shareUrl, () => "Copy link");
+  sharedButton($("saveshared"), "Save as my list", "Save failed", (own, crafts) => ({ ...crafts }));
+  sharedButton($("addshared"), "Add to my list", "Add failed", (own, crafts) => ({ ...crafts, ...own }));
+  window.addEventListener("storage", (e) => { if (!shared && (e.key === LIST_KEY || e.key === null)) showList(); });
   $("list").addEventListener("keydown", (e) => {
     if (!e.target.closest?.(".listscroll")) return; // the totals links keep their keys
     if (e.target.closest?.(".rremove, .crafts")) return; // their keys are their own
-    if (e.key === "Delete" || e.key === "Backspace") {
+    if ((e.key === "Delete" || e.key === "Backspace") && !shared) {
       const row = e.target.closest?.(".recipe");
       if (!row) return;
       e.preventDefault();
@@ -306,6 +391,14 @@ async function init() {
   data = loaded;
   showBuilds();
   addDbProfessions();
+  const code = new URLSearchParams(location.search).get("l");
+  if (code !== null) {
+    // An ID that data does not know is skipped like a bad part of the code.
+    index = buildIndex();
+    const { ids, bad } = decodeIds(code);
+    const known = ids.filter((id) => index.has(String(id)));
+    shared = { crafts: Object.fromEntries(known.map((id) => [String(id), 1])), missing: bad + ids.length - known.length };
+  }
   showList();
 }
 
