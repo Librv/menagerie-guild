@@ -1552,7 +1552,7 @@ async function main() {
     await click("#listbox .recipe", 1);
     const lpDetail = await detailText();
     check("list page: selecting a row shows its title, an ID line without tick or Add, reagents and known by",
-      (await detailName()) === "Copper Bracers" && lpDetail.includes("ID 2663") && lpDetail.includes("6x Item 2840") && lpDetail.includes("Known by:")
+      (await detailName()) === "Copper Bracers" && lpDetail.includes("ID 2663") && lpDetail.includes("12x Item 2840") && lpDetail.includes("Known by:")
         && (await ev(`document.querySelectorAll('#detail .idsel, #detail .seladd').length`)) === 0, lpDetail);
     await click('#listbox .rremove[aria-label="Remove Copper Bracers"]');
     eq("list page: [x] removes the row and the stored ID", [await lrows(), JSON.parse(await stored())],
@@ -1593,16 +1593,74 @@ async function main() {
     }
     eq("list page: ArrowDown/ArrowUp/Home/End move the selection and stop at the ends", seq,
       ["Copper Bracers", "Copper Mace", "Copper Mace", "Brown Linen Shirt", "Copper Mace", "Copper Bracers", "Brown Linen Shirt", "Brown Linen Shirt"]);
-    eq("list page: the Tab stops are the selected row and its [x]",
-      await ev(`[...document.querySelectorAll('#listbox [tabindex="0"]')].map(e => e.className)`), ["recipe", "rremove"]);
+    eq("list page: the Tab stops are the selected row, its crafts input and its [x]",
+      await ev(`[...document.querySelectorAll('#listbox [tabindex="0"]')].map(e => e.className)`), ["recipe", "crafts", "rremove"]);
     await key("Delete", "Delete", 46);
     eq("list page: Delete on the focused row removes it, the focus stays on a selected row",
       [await names2(), JSON.parse(await stored()), await ev(`document.activeElement.getAttribute('aria-current')`), await cur()],
       [["Copper Bracers", "Copper Mace"], { 2663: 1, 3319: 1 }, "true", "Copper Bracers"]);
+    // Crafts: Shirt (2 Bolt) x1, Robe (3 Bolt, 1 Thread, incomplete) x2, Bracers (6 Item 2840) x3
+    await listPage({ 2385: 1, 7623: 2, 2663: 3 });
+    const typeCrafts = (sel, nth, v) => ev(`(() => { const i = document.querySelectorAll(${JSON.stringify(sel)})[${nth}]; i.value = ${JSON.stringify(v)}; i.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    const rowCrafts = () => ev(`[...document.querySelectorAll('#listbox input.crafts')].map(i => i.value)`);
+    const detailCrafts = () => ev(`document.querySelector('#detail input.crafts').value`);
+    const totalsLines = () => ev(`[...document.querySelectorAll('#totals .reagent')].map(e => e.textContent)`);
+    const reagentLines = () => ev(`[...document.querySelectorAll('#detail .reagent')].map(e => e.textContent)`);
+    eq("list page: totals sum a shared reagent across recipes times crafts, sorted by name, with the incomplete note",
+      [await totalsLines(), await ev(`document.getElementById('totals').innerText.includes('Some reagents are unknown')`), await rowCrafts()],
+      [["8x Bolt of Linen Cloth", "2x Coarse Thread", "18x Item 2840"], true, ["2", "1", "3"]]);
+    await click("#listbox .recipe", 0);
+    eq("list page: the detail shows the crafts and the per-craft counts times crafts", [await detailCrafts(), await reagentLines()], ["2", ["6x Bolt of Linen Cloth", "2x Coarse Thread"]]);
+    await typeCrafts("#listbox input.crafts", 0, "5");
+    eq("list page: a crafts change in the row updates the detail, the totals and the stored list",
+      [await detailCrafts(), await reagentLines(), await totalsLines(), JSON.parse(await stored())],
+      ["5", ["15x Bolt of Linen Cloth", "5x Coarse Thread"], ["17x Bolt of Linen Cloth", "5x Coarse Thread", "18x Item 2840"], { 2385: 1, 7623: 5, 2663: 3 }]);
+    await typeCrafts("#detail input.crafts", 0, "4");
+    eq("list page: a crafts change in the detail updates the row, the detail counts, the totals and the stored list",
+      [await rowCrafts(), await reagentLines(), await totalsLines(), JSON.parse(await stored())],
+      [["4", "1", "3"], ["12x Bolt of Linen Cloth", "4x Coarse Thread"], ["14x Bolt of Linen Cloth", "4x Coarse Thread", "18x Item 2840"], { 2385: 1, 7623: 4, 2663: 3 }]);
+    await ev(`(() => { const d = document.querySelector('#detail'); window.__back = d.querySelector('.backbtn'); window.__copy = d.querySelector('.idcopy'); window.__copy.focus(); })()`);
+    await typeCrafts("#detail input.crafts", 0, "6");
+    eq("list page: a crafts change in the detail keeps the Back and Copy buttons and the focus (a tap on them is not lost)",
+      await ev(`[window.__back === document.querySelector('#detail .backbtn'), window.__copy === document.querySelector('#detail .idcopy'), document.activeElement === window.__copy]`), [true, true, true]);
+    const invalid = [];
+    const badValues = ["", "0", "1000", "2.5", "-3", "1e2"];
+    for (const bad of badValues) {
+      await typeCrafts("#listbox input.crafts", 0, bad);
+      invalid.push([bad, await rowCrafts(), await detailCrafts(), JSON.parse(await stored())[7623]]);
+    }
+    eq("list page: invalid crafts go back to the last valid value ([value, rows, detail, stored])",
+      invalid, badValues.map((bad) => [bad, ["6", "1", "3"], "6", 6]));
+    await typeCrafts("#listbox input.crafts", 0, "999");
+    eq("list page: 999 is the largest accepted crafts value", JSON.parse(await stored())[7623], 999);
+    await ev(`document.querySelectorAll('#listbox input.crafts')[0].focus()`);
+    await key("Delete", "Delete", 46);
+    await key("Backspace", "Backspace", 8);
+    await key("ArrowDown", "ArrowDown", 40);
+    eq("list page: Delete, Backspace and arrows inside a crafts input do not remove a row or move the selection",
+      [(await lrows()).length, await ev(`document.querySelector('#listbox .recipe[aria-current="true"] .rname').textContent`)], [3, "Brown Linen Robe"]);
+    await ev(`document.querySelector('#totals a').focus()`);
+    await key("ArrowDown", "ArrowDown", 40);
+    await key("End", "End", 35);
+    eq("list page: arrow keys on a totals link do not move the selection or the focus",
+      await ev(`[document.activeElement.matches('#totals a'), document.querySelector('#listbox .recipe[aria-current="true"] .rname').textContent]`), [true, "Brown Linen Robe"]);
+    await fromOtherTab({ 2385: 1, 7623: 7, 2663: 3 });
+    eq("list page: a crafts change from another tab updates the detail counts and the row",
+      [await detailCrafts(), await reagentLines(), await rowCrafts()], ["7", ["21x Bolt of Linen Cloth", "7x Coarse Thread"], ["7", "1", "3"]]);
+    await ev(`window.__setItem = Storage.prototype.setItem; Storage.prototype.setItem = () => { throw new Error('quota'); }`);
+    await typeCrafts("#listbox input.crafts", 0, "8");
+    await ev(`Storage.prototype.setItem = window.__setItem`);
+    eq("list page: a refused write puts the old crafts back and shows the error",
+      [await rowCrafts(), await detailCrafts(), await ev(`document.getElementById('error').textContent`), JSON.parse(await stored())[7623]],
+      [["7", "1", "3"], "7", "Could not save the list", 7]);
+
     // Stored data that is not a list of known IDs: no row, nothing injected
     await listPage({ abc: 1, "<img src=x onerror=window.__xss=1>": 1, 2663: "<script>window.__xss=1</script>" });
     eq("list page: hostile stored data shows no row and injects nothing",
       [await lrows(), await ev(`document.querySelectorAll('#listbox *').length`), await ev(`typeof window.__xss`), await ev(`document.getElementById('listmsg').textContent.startsWith('Your list is empty')`)], [[], 0, "undefined", true]);
+    await listPage({ 2385: 5000, 7623: 0, 2663: 2 });
+    eq("list page: stored crafts over the maximum show 999, 0 drops the entry",
+      [await lrows(), await rowCrafts()], [[["Brown Linen Shirt", "Tailoring"], ["Copper Bracers", "Blacksmithing"]], ["999", "2"]]);
     // Phone: a tap opens the detail, Back returns to the list
     await listPage({ 3319: 1, 2663: 1 });
     await metrics(375, 740, true);
@@ -1614,13 +1672,13 @@ async function main() {
     await click("#detail .backbtn");
     await waitFor(`getComputedStyle(document.getElementById('list')).display !== 'none'`, "list after Back");
     eq("375x740: Back returns to the list", [await lpView(), await ev(`!!(history.state && history.state.detail)`)], [[true, false], false]);
-    const rowGeo = () => ev(`(() => { const r = document.querySelector('#listbox .lrow'), x = r.querySelector('.rremove').getBoundingClientRect(), n = r.querySelector('.rname').getBoundingClientRect(); const h = document.querySelector('header'), hr = h.getBoundingClientRect(); return {sw: document.documentElement.scrollWidth, iw: innerWidth, xw: x.width, xh: x.height, nameRight: n.right, xLeft: x.left, headFit: h.scrollWidth <= h.clientWidth && [...h.children].every((c) => c.hidden || (c.getBoundingClientRect().right <= hr.right + 0.5)) }; })()`);
+    const rowGeo = () => ev(`(() => { const r = document.querySelector('#listbox .lrow'), x = r.querySelector('.rremove').getBoundingClientRect(), n = r.querySelector('.rname').getBoundingClientRect(); const h = document.querySelector('header'), hr = h.getBoundingClientRect(); return {sw: document.documentElement.scrollWidth, iw: innerWidth, xw: x.width, xh: x.height, nameW: n.width, cw: r.querySelector('.crafts').getBoundingClientRect().width, nameRight: n.right, xLeft: x.left, headFit: h.scrollWidth <= h.clientWidth && [...h.children].every((c) => c.hidden || (c.getBoundingClientRect().right <= hr.right + 0.5)) }; })()`);
     for (const [w, h] of [[375, 740], [320, 640]]) {
       await metrics(w, h, true);
       await waitFor(`innerWidth === ${w}`, "phone size " + w);
       const g = await rowGeo();
-      check(`${w}x${h}: list page has no horizontal overflow, the [x] tap target is at least 40px, the name does not reach the [x], the header fits`,
-        g.sw <= g.iw && g.xw >= 40 && g.xh >= 40 && g.nameRight <= g.xLeft + 0.5 && g.headFit, g);
+      check(`${w}x${h}: list page has no horizontal overflow, the [x] tap target is at least 40px, the name does not reach the [x], the header fits, the name keeps 100px, the crafts input stays narrow`,
+        g.sw <= g.iw && g.xw >= 40 && g.xh >= 40 && g.nameRight <= g.xLeft + 0.5 && g.headFit && g.nameW >= 100 && g.cw <= 60, g);
     }
     await metrics(375, 740, true);
     await waitFor(`innerWidth === 375`, "phone size");
@@ -1642,6 +1700,10 @@ async function main() {
     await waitFor(`innerWidth === 1280`, "desktop size");
     await listPage({ 3319: 1, 2663: 1 });
     eq("desktop: Clear is in the header, not in the detail ID line", await clearShown(), [true, false]);
+    await ev(`document.getElementById('panes').style.setProperty('--list-w', '200px')`);
+    const g200 = await rowGeo();
+    check("desktop, list pane at 200px: the recipe name keeps at least 60px, the crafts input stays narrow, the name does not reach the [x]",
+      g200.nameW >= 60 && g200.cw <= 60 && g200.nameRight <= g200.xLeft + 0.5, g200);
     await ev(`localStorage.removeItem('${LK}')`);
   }
 

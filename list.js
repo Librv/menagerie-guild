@@ -65,13 +65,52 @@ function buildRow(item, idx) {
     openDetail();
   });
   watchRow(row, whRefOfRecipe(rec));
+  const crafts = craftsInput(String(rec.id), "Crafts for " + rec.name);
+  crafts.tabIndex = -1; // a Tab stop only beside the selected row (see select)
+  // Editing a row selects it, so the detail shows what the number is for.
+  crafts.addEventListener("focus", () => { if (selected !== idx) select(idx); });
   const rm = el("button", "rremove", "×");
   rm.type = "button";
   rm.tabIndex = -1; // a Tab stop only beside the selected row (see select)
   rm.setAttribute("aria-label", "Remove " + rec.name);
   rm.addEventListener("click", () => removeId(String(rec.id)));
-  wrap.append(row, rm);
+  wrap.append(row, crafts, rm);
   return wrap;
+}
+
+// The crafts of a list entry, 1 when the ID is not in the list.
+function craftsOf(id) {
+  return listRead()[id] || 1;
+}
+
+// A small number input for the crafts of the recipe with this ID. Its value is checked when it is committed.
+function craftsInput(id, label) {
+  const input = el("input", "crafts");
+  input.type = "number";
+  input.min = 1;
+  input.max = LIST_MAX_CRAFTS;
+  input.step = 1;
+  input.value = craftsOf(id);
+  input.dataset.id = id;
+  input.setAttribute("aria-label", label);
+  input.addEventListener("change", () => setCrafts(id, input.value));
+  return input;
+}
+
+// Commits a typed crafts value. An invalid one (empty, 0, over the maximum, not a whole number)
+// or a refused write goes back to the last valid value. The rows, the detail and the totals follow.
+function setCrafts(id, text) {
+  const n = /^\d+$/.test(text.trim()) ? Number(text) : 0;
+  const list = listRead();
+  if (list[id] !== undefined && n >= 1 && n <= LIST_MAX_CRAFTS && n !== list[id]) {
+    list[id] = n;
+    if (listWrite(list)) $("error").hidden = true;
+    else showError("Could not save the list");
+  }
+  const now = craftsOf(id);
+  for (const input of document.querySelectorAll("input.crafts")) if (input.dataset.id === id) input.value = now;
+  if (selectedId === id) fillReagents(); // the rest of the detail stays: a pending tap and the focus are kept
+  renderTotals();
 }
 
 // "ID <id>" with a button that copies the ID. On phones the line also holds the Clear
@@ -89,6 +128,7 @@ function idLine(id) {
   return line;
 }
 
+let shownCrafts = 0; // the crafts the detail was built with
 let detailToken = 0; // a late Wowhead answer is ignored when the detail changed
 
 function renderDetail() {
@@ -106,12 +146,59 @@ function renderDetail() {
   const ref = whRefOfRecipe(rec);
   box.appendChild(detailTitle(rec, ref));
   box.appendChild(idLine(rec.id));
+  const crafts = el("div", "craftsline");
+  const cin = craftsInput(String(rec.id), "Crafts");
+  const clabel = el("label", "", "Crafts: ");
+  clabel.appendChild(cin);
+  crafts.appendChild(clabel);
+  box.appendChild(crafts);
   itemSection(box, rec, ref, alive);
-  reagentsSection(box, rec, alive);
+  box.appendChild(el("div", "reagentsbox"));
+  fillReagents();
   knownBySection(box, rec);
 }
 
-// Roving tabindex: the selected row and its [x] are the Tab stops of the list.
+// Builds the reagents section of the detail again, with the current crafts, in its box.
+function fillReagents() {
+  const old = $("detail").querySelector(".reagentsbox");
+  const item = entries[selected];
+  if (!old || !item) return;
+  const box = el("div", "reagentsbox");
+  const token = detailToken;
+  shownCrafts = craftsOf(String(item.rec.id));
+  reagentsSection(box, item.rec, () => token === detailToken && box.isConnected, shownCrafts);
+  old.replaceWith(box);
+}
+
+let totalsToken = 0; // a late Wowhead answer is ignored when the totals changed
+
+// The "Total reagents" section: every reagent of the list, count times crafts, by name.
+function renderTotals() {
+  const box = $("totals");
+  box.textContent = "";
+  box.hidden = !entries.length;
+  if (!entries.length) return;
+  const token = ++totalsToken;
+  const alive = () => token === totalsToken;
+  const list = listRead();
+  const sums = new Map(); // reagent ID -> {n, rec}
+  let incomplete = false;
+  for (const { rec } of entries) {
+    if (rec.noData || rec.r.incomplete) incomplete = true;
+    if (rec.noData) continue;
+    for (const [iid, n] of rec.r.reagents || []) {
+      const sum = sums.get(iid) || { n: 0, rec };
+      sum.n += n * (list[String(rec.id)] || 1);
+      sums.set(iid, sum);
+    }
+  }
+  box.appendChild(el("h3", "section", "Total reagents:"));
+  [...sums].sort((a, b) => itemName(a[0]).localeCompare(itemName(b[0])))
+    .forEach(([iid, { n, rec }]) => reagentLine(box, rec, iid, n, alive));
+  if (incomplete) box.appendChild(el("div", "note", "Some reagents are unknown"));
+}
+
+// Roving tabindex: the selected row, its crafts input and its [x] are the Tab stops of the list.
 // keepDetail: the detail already shows this recipe.
 function select(idx, focus, scroll, keepDetail) {
   selected = idx;
@@ -120,7 +207,7 @@ function select(idx, focus, scroll, keepDetail) {
     const on = Number(row.dataset.idx) === idx;
     row.setAttribute("aria-current", on ? "true" : "false");
     row.tabIndex = on ? 0 : -1;
-    row.nextElementSibling.tabIndex = on ? 0 : -1;
+    for (const e of row.parentNode.querySelectorAll("input, .rremove")) e.tabIndex = on ? 0 : -1;
     if (on) {
       if (scroll) scrollRowIntoView(row);
       if (focus) row.focus({ preventScroll: true });
@@ -142,7 +229,7 @@ function render() {
       rowObserver.unobserve(en.target);
       rowSeen(en.target);
     }
-  }, { root: list });
+  }, { root: list.querySelector(".listscroll") });
   if (!index) index = buildIndex();
   // An ID that data does not know is skipped.
   entries = Object.keys(listRead()).map((id) => index.get(id)).filter((x) => x);
@@ -164,7 +251,8 @@ function render() {
   const at = selectedId === null ? -1 : entries.findIndex((x) => String(x.rec.id) === selectedId);
   if (at < 0) leaveDetail();
   // The selected row is gone: the row now at its place, or the last one. A selected row that stays keeps its detail.
-  select(at >= 0 ? at : entries.length ? Math.min(Math.max(previous, 0), entries.length - 1) : -1, hadFocus, false, at >= 0);
+  select(at >= 0 ? at : entries.length ? Math.min(Math.max(previous, 0), entries.length - 1) : -1, hadFocus, false, at >= 0 && craftsOf(selectedId) === shownCrafts);
+  renderTotals();
 }
 
 function showError(msg) {
@@ -179,7 +267,8 @@ async function init() {
   $("clear").addEventListener("click", () => save({}));
   window.addEventListener("storage", (e) => { if (e.key === LIST_KEY || e.key === null) showList(); });
   $("list").addEventListener("keydown", (e) => {
-    if (e.target.closest?.(".rremove")) return;
+    if (!e.target.closest?.(".listscroll")) return; // the totals links keep their keys
+    if (e.target.closest?.(".rremove, .crafts")) return; // their keys are their own
     if (e.key === "Delete" || e.key === "Backspace") {
       const row = e.target.closest?.(".recipe");
       if (!row) return;

@@ -21,9 +21,12 @@
   <div id="status" class="sr-only" role="status"></div>
   <div id="error" class="error" hidden></div>
   <main id="panes" class="panes">
-    <div id="list" class="pane list">
-      <div id="listmsg" class="nomatch" hidden></div>
-      <div id="listbox" role="list" aria-label="Consumable list"></div>
+    <div id="list" class="pane list leftcol">
+      <div class="listscroll">
+        <div id="listmsg" class="nomatch" hidden></div>
+        <div id="listbox" role="list" aria-label="Consumable list"></div>
+      </div>
+      <section id="totals" class="totals" aria-label="Total reagents" hidden></section>
     </div>
     <div id="splitter" class="splitter" role="separator" aria-orientation="vertical" aria-label="Resize the list" aria-controls="list" tabindex="0"></div>
     <div id="detail" class="pane detail"></div>

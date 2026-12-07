@@ -657,38 +657,42 @@ function detailTitle(rec, ref) {
   return title;
 }
 
+// One reagent line (icon, "<n>x name", Wowhead link) appended to box.
+function reagentLine(box, rec, iid, n, alive) {
+  const line = el("div", "reagent");
+  const label = n + "x " + itemName(iid);
+  const frame = iconFrame("", "medium");
+  const text = el("span", "rtext", label);
+  if (validId(iid)) {
+    // Wowhead's widget (tooltips.js) shows its floating tooltip for this link.
+    const a = whItemLink(iid, "rlink");
+    // The widget anchors to the element box unless the link is display:inline.
+    // This one is a flex box (icon + text), so ask for cursor mode explicitly.
+    a.dataset.tooltipMode = "cursor";
+    a.append(frame, text);
+    line.appendChild(a);
+  } else {
+    line.append(frame, text);
+  }
+  box.appendChild(line);
+  if (validId(iid)) {
+    withItem(iid, true, alive, (e) => {
+      showIcon(frame, e, "medium");
+      // A recipe from recipes.json has reagents that data.json may not name: Wowhead does.
+      const wn = (rec.unknown || rec.fromDb) && !hasItemName(iid) ? whName(iid) : null;
+      if (wn) text.textContent = n + "x " + wn;
+    });
+  }
+}
+
 // The "Reagents:" heading and one row per reagent, appended to box.
-function reagentsSection(box, rec, alive) {
+// crafts multiplies the counts (the list page); the main site shows one craft.
+function reagentsSection(box, rec, alive, crafts = 1) {
   box.appendChild(el("h3", "section", "Reagents:"));
   if (rec.noData) {
     box.appendChild(el("div", "dim", "No recipe data"));
   } else {
-    for (const [iid, n] of rec.r.reagents || []) {
-      const line = el("div", "reagent");
-      const label = n + "x " + itemName(iid);
-      const frame = iconFrame("", "medium");
-      const text = el("span", "rtext", label);
-      if (validId(iid)) {
-        // Wowhead's widget (tooltips.js) shows its floating tooltip for this link.
-        const a = whItemLink(iid, "rlink");
-        // The widget anchors to the element box unless the link is display:inline.
-        // This one is a flex box (icon + text), so ask for cursor mode explicitly.
-        a.dataset.tooltipMode = "cursor";
-        a.append(frame, text);
-        line.appendChild(a);
-      } else {
-        line.append(frame, text);
-      }
-      box.appendChild(line);
-      if (validId(iid)) {
-        withItem(iid, true, alive, (e) => {
-          showIcon(frame, e, "medium");
-          // A recipe from recipes.json has reagents that data.json may not name: Wowhead does.
-          const wn = (rec.unknown || rec.fromDb) && !hasItemName(iid) ? whName(iid) : null;
-          if (wn) text.textContent = n + "x " + wn;
-        });
-      }
-    }
+    for (const [iid, n] of rec.r.reagents || []) reagentLine(box, rec, iid, n * crafts, alive);
     if (rec.r.incomplete) box.appendChild(el("div", "note", "Some reagents are unknown"));
   }
 }
@@ -853,7 +857,7 @@ function backButton() {
 
 // Scroll only the list pane, never the page.
 function scrollRowIntoView(row) {
-  const list = $("list");
+  const list = row.closest(".listscroll") || $("list"); // the list page scrolls an inner box
   const lr = list.getBoundingClientRect();
   const rr = row.getBoundingClientRect();
   if (rr.top < lr.top) list.scrollTop -= lr.top - rr.top;
