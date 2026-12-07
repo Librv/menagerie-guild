@@ -383,8 +383,13 @@ const descOf = (d) => (typeof d.desc === "string" ? d.desc : "");
 // data.json has the recipe unless no member scanned it (added by hand in the
 // addon): then recipes.json supplies name, reagents, output and description.
 // noData is set when neither source has the recipe.
+// The recipe or item of data.json with this ID, or undefined. The IDs come from the data, which guild
+// members upload: an ID such as "constructor" or "__proto__" must not find an Object property.
+const dataRecipe = (id) => (Object.hasOwn(data.recipes, id) ? data.recipes[id] : undefined);
+const dataItem = (id) => (Object.hasOwn(data.items, id) ? data.items[id] : undefined);
+
 function recipeInfo(id) {
-  const r = data.recipes[id];
+  const r = dataRecipe(id);
   const d = dbRecipe(id);
   if (r) return { id, name: r.name || (d && d.name) || "Recipe " + id, r, desc: d ? descOf(d) : "" };
   if (d) return { id, name: d.name, r: recipeFromDb(d), desc: descOf(d), fromDb: true };
@@ -392,12 +397,12 @@ function recipeInfo(id) {
 }
 
 function hasItemName(id) {
-  const it = data.items[id];
+  const it = dataItem(id);
   return Boolean(it && it.name);
 }
 
 function itemName(id) {
-  return hasItemName(id) ? data.items[id].name : "Item " + id;
+  return hasItemName(id) ? dataItem(id).name : "Item " + id;
 }
 
 // Item name from the loaded Wowhead tooltip (its first line), or null.
@@ -475,7 +480,7 @@ function requiresLine(id, alive) {
 // q0..q8 that sets --q in the CSS. Wowhead's own classes go up to 10. Only the fallback tip box (no Wowhead data) uses it. A missing or
 // invalid value gives no class, so the neutral colors apply.
 function qualityClass(itemId) {
-  const it = itemId !== undefined ? data.items[itemId] : null;
+  const it = itemId !== undefined ? dataItem(itemId) : null;
   const q = it ? it.quality : undefined;
   return Number.isInteger(q) && q >= 0 && q <= 8 ? "q" + q : "";
 }
@@ -515,7 +520,7 @@ function showIcon(frame, entry, size) {
 }
 
 function tipOf(r) {
-  const out = r.output !== undefined ? data.items[r.output] : null;
+  const out = r.output !== undefined ? dataItem(r.output) : null;
   if (out && out.tip) return out.tip;
   return r.tip || "";
 }
@@ -541,7 +546,7 @@ function addonTipBox(rec) {
   const lines = tip.split("\n");
   const first = lines.findIndex((l) => l.trim() !== "");
   if (first < 0) return null;
-  const outTip = rec.r.output !== undefined ? data.items[rec.r.output] : null;
+  const outTip = rec.r.output !== undefined ? dataItem(rec.r.output) : null;
   const tb = el("div", "tipbox " + (outTip && outTip.tip ? qualityClass(rec.r.output) : ""));
   tb.appendChild(el("div", "tiptitle", lines[first]));
   if (lines.length > first + 1) {

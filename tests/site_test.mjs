@@ -1272,9 +1272,9 @@ async function main() {
   await ev(`localStorage.removeItem('mng.list.v1'); window.dispatchEvent(new StorageEvent('storage', { key: 'mng.list.v1' }))`);
   eq("3 ticked, list empty: Add button reads Add selected 3 to list, no Added link, no List link", [await addBtn(), await addedLink(), await listLink()], ["Add selected 3 to list", null, null]);
   await click("#detail .seladd button");
-  eq("Add stores the 3 IDs with 1 craft, shows the Added link to list.html, the ticks stay, the top bar shows My consume list (3)",
+  eq("Add stores the 3 IDs with 1 craft, shows the Added link to list.html, the ticks stay, the top bar shows My craftable consume list (3)",
     [await storedList(), await addedLink(), await addBtn(), (await ticked()).length, await listLink()],
-    [{ [idSword]: 1, [idMace]: 1, [idBracers]: 1 }, ["Added", "list.html"], null, 3, ["My consume list (3)", "list.html"]]);
+    [{ [idSword]: 1, [idMace]: 1, [idBracers]: 1 }, ["Added", "list.html"], null, 3, ["My craftable consume list (3)", "list.html"]]);
   eq("after Add the focus is on the Added link", await ev(`document.activeElement === document.querySelector('#detail .seladd a')`), true);
   await waitFor(`!document.querySelector('#detail .seladd button').hidden`, "Add button back after Added", 4000);
   eq("after the Added time the Add button is back and has the focus", [await addBtn(), await addedLink(), await ev(`document.activeElement === document.querySelector('#detail .seladd button')`)], ["Add selected 3 to list", null, true]);
@@ -1289,9 +1289,9 @@ async function main() {
   await ev(`localStorage.removeItem('mng.list.v1'); window.dispatchEvent(new StorageEvent('storage', { key: 'mng.list.v1' }))`);
   eq("a storage event with an empty list hides the List link", await listLink(), null);
   await ev(`localStorage.setItem('mng.list.v1', JSON.stringify({ '5': 2, '6': 1 })); window.dispatchEvent(new StorageEvent('storage', { key: 'mng.list.v1' }))`);
-  eq("a storage event with 2 IDs shows My consume list (2)", await listLink(), ["My consume list (2)", "list.html"]);
+  eq("a storage event with 2 IDs shows My craftable consume list (2)", await listLink(), ["My craftable consume list (2)", "list.html"]);
   await ev(`window.dispatchEvent(new StorageEvent('storage', { key: null }))`);
-  eq("a storage event with key null re-reads the list (cleared by another tab): My consume list (2) stays while 2 IDs exist", await listLink(), ["My consume list (2)", "list.html"]);
+  eq("a storage event with key null re-reads the list (cleared by another tab): My craftable consume list (2) stays while 2 IDs exist", await listLink(), ["My craftable consume list (2)", "list.html"]);
   await ev(`localStorage.clear(); window.dispatchEvent(new StorageEvent('storage', { key: null }))`);
   eq("a storage event with key null after localStorage.clear hides the List link", await listLink(), null);
   // Phones: the header with the longest link text (123 entries) has no overflow
@@ -1300,8 +1300,8 @@ async function main() {
     await metrics(w, h, true);
     await waitFor(`innerWidth === ${w}`, "phone size " + w);
     const g = await ev(`(() => { const hd = document.querySelector('header'), hr = hd.getBoundingClientRect(), a = document.getElementById('listlink').getBoundingClientRect(), t = hd.querySelector('h1').getBoundingClientRect(); return { sw: document.documentElement.scrollWidth, iw: innerWidth, fit: hd.scrollWidth <= hd.clientWidth && [...hd.children].every((c) => c.hidden || c.getBoundingClientRect().right <= hr.right + 0.5), apart: a.top >= t.bottom - 0.5 || a.left >= t.right - 0.5, text: document.getElementById('listlink').textContent }; })()`);
-    check(`${w}x${h}: main page header with "My consume list (123)" fits, the link does not overlap the title, no horizontal scroll`,
-      g.fit && g.apart && g.sw <= g.iw && g.text === "My consume list (123)", g);
+    check(`${w}x${h}: main page header with "My craftable consume list (123)" fits, the link does not overlap the title, no horizontal scroll`,
+      g.fit && g.apart && g.sw <= g.iw && g.text === "My craftable consume list (123)", g);
   }
   await S("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
   await waitFor(`innerWidth === 1280`, "desktop size");
@@ -1321,6 +1321,10 @@ async function main() {
     ['{"1":0,"2":3,"3":"x","abc":1,"4":2.5}', { 2: 3 }],
   ]) eq("listRead of " + raw, await readList(raw), want);
   await ev(`localStorage.removeItem('mng.list.v1')`);
+  // IDs from the data that are names of Object properties find no recipe or item
+  eq("data lookups: constructor and __proto__ are not recipes or items",
+    await ev(`["constructor", "__proto__", "toString"].map((id) => [recipeInfo(id).name, !!recipeInfo(id).noData, hasItemName(id), itemName(id)])`),
+    ["constructor", "__proto__", "toString"].map((id) => ["Recipe " + id, true, false, "Item " + id]));
   // Untick one by one: the boxes go away with the last tick, the detail box stays
   await selBox("Copper Bracers");
   await selBox("Copper Mace");

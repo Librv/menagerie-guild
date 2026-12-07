@@ -118,7 +118,7 @@ function recipeLevel(rec) {
 function recipeRarity(rec) {
   const d = dbRecipe(rec.id);
   if (d && validQuality(d.quality)) return d.quality;
-  const it = rec.r && rec.r.output !== undefined && Object.hasOwn(data.items, rec.r.output) ? data.items[rec.r.output] : null;
+  const it = rec.r && rec.r.output !== undefined ? dataItem(rec.r.output) || null : null;
   return it && validQuality(it.quality) ? it.quality : null;
 }
 
@@ -279,12 +279,12 @@ function copyButton() {
 
 const addLabel = () => "Add selected " + selection.size + " to list";
 
-// The "My consume list (n)" link in the top bar: shown while the list has IDs.
+// The "My craftable consume list (n)" link in the top bar: shown while the list has IDs.
 function updateListLink() {
   const n = Object.keys(listRead()).length;
   const a = $("listlink");
   a.hidden = n === 0;
-  a.textContent = "My consume list (" + n + ")";
+  a.textContent = "My craftable consume list (" + n + ")";
 }
 
 // The button that adds the ticked recipes to the list. For 2 s after a click it
