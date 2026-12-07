@@ -269,16 +269,20 @@ const copyLabel = () => "Copy " + selection.size + (selection.size === 1 ? " ID"
 // Writes text to the clipboard and shows "Copied" or "Copy failed" on the button
 // for a moment, then its normal label (a function: the label can change meanwhile).
 function copyWithFeedback(btn, text, label) {
-  let timer = 0;
   btn.addEventListener("click", async () => {
     let msg = "Copied";
     try {
       await navigator.clipboard.writeText(text());
     } catch (e) { msg = "Copy failed"; }
     btn.textContent = msg;
-    clearTimeout(timer);
-    timer = setTimeout(() => { btn.textContent = label(); }, 1500);
+    flash(btn, () => { btn.textContent = label(); }, 1500);
   });
+}
+
+// Runs restore after ms. A new call for the same owner restarts the wait.
+function flash(owner, restore, ms) {
+  clearTimeout(owner._flash);
+  owner._flash = setTimeout(restore, ms);
 }
 
 function toggleTick(id) {
@@ -301,6 +305,11 @@ function updateSelection() {
   if (copy) {
     copy.hidden = !any;
     copy.textContent = copyLabel();
+  }
+  const add = document.querySelector("#detail .seladd");
+  if (add) {
+    add.hidden = !any;
+    add.querySelector("button").textContent = addLabel();
   }
   // The tri-state boxes: "All" (the rows the list shows) and the category headers.
   const all = $("listallbox");
@@ -357,6 +366,48 @@ function copyButton() {
   return copy;
 }
 
+const addLabel = () => "Add " + selection.size + " to list";
+
+// The "List (n)" link in the top bar: shown while the list has IDs.
+function updateListLink() {
+  const n = Object.keys(listRead()).length;
+  const a = $("listlink");
+  a.hidden = n === 0;
+  a.textContent = "List (" + n + ")";
+}
+
+// The button that adds the ticked recipes to the list. For 2 s after a click it
+// is replaced by an "Added" link to the list page. Hidden while nothing is ticked.
+function addButton() {
+  const box = el("span", "seladd");
+  box.hidden = selection.size === 0;
+  const btn = el("button", "idcopy", addLabel());
+  btn.type = "button";
+  const done = el("a", "idcopy", "Added");
+  done.href = "list.html";
+  done.hidden = true;
+  btn.addEventListener("click", () => {
+    const kept = listAdd([...selection]);
+    updateListLink();
+    if (!kept) {
+      btn.textContent = "Add failed";
+      flash(box, () => { btn.textContent = addLabel(); }, 2000);
+      return;
+    }
+    btn.hidden = true;
+    done.hidden = false;
+    done.focus();
+    flash(box, () => {
+      const focused = document.activeElement === done;
+      btn.hidden = false;
+      done.hidden = true;
+      if (focused) btn.focus();
+    }, 2000);
+  });
+  box.append(btn, done);
+  return box;
+}
+
 // "ID <id>" with a button that copies the ID (for /mng guild add), the box that
 // ticks this recipe and the copy button for the ticked recipes.
 function idLine(id) {
@@ -373,6 +424,7 @@ function idLine(id) {
   tick.addEventListener("change", () => toggleTick(tick.dataset.id));
   line.appendChild(tick);
   line.appendChild(copyButton());
+  line.appendChild(addButton());
   return line;
 }
 
@@ -452,6 +504,7 @@ function renderDetail() {
     if (selection.size > 0) {
       const line = el("div", "dim idline");
       line.appendChild(copyButton());
+      line.appendChild(addButton());
       box.appendChild(line);
     }
     box.appendChild(el("div", "empty", "No recipe selected"));
@@ -812,6 +865,8 @@ async function init() {
   });
   setupShare();
   setupSplitter();
+  updateListLink();
+  window.addEventListener("storage", (e) => { if (e.key === LIST_KEY || e.key === null) updateListLink(); });
   $("listmsg").textContent = "Loading...";
   $("listmsg").hidden = false;
   try { searchAll = localStorage.getItem(SEARCH_ALL_KEY) !== "false"; } catch (e) { /* storage blocked: on */ }

@@ -1255,7 +1255,55 @@ async function main() {
   await click("#detail .selcopy");
   await waitFor(`document.querySelector('#detail .selcopy').textContent === 'Copied'`, "select copy Copied label with no recipe");
   eq("copy with no recipe selected writes all ticked IDs in tick order", await ev(`window.__copied`), [[idSword, idMace, idBracers].join(" ")]);
+  // Add to list: the ticked IDs go in localStorage with 1 craft, ticks stay, the button turns into a link to the list page
+  const addBtn = () => ev(`(() => { const b = document.querySelector('#detail .seladd button'); return !!b && !b.closest('.seladd').hidden && !b.hidden && getComputedStyle(b).display !== 'none' ? b.textContent : null; })()`);
+  const addedLink = () => ev(`(() => { const a = document.querySelector('#detail .seladd a'); return !!a && !a.hidden && getComputedStyle(a).display !== 'none' ? [a.textContent, a.getAttribute('href')] : null; })()`);
+  const storedList = () => ev(`JSON.parse(localStorage.getItem('mng.list.v1'))`);
+  const listLink = () => ev(`(() => { const a = document.getElementById('listlink'); return getComputedStyle(a).display === 'none' ? null : [a.textContent, a.getAttribute('href')]; })()`);
+  await click("#detail .seladd button");
+  eq("Add works in the empty-detail line (no recipe selected)", [await storedList(), await addedLink()], [{ [idSword]: 1, [idMace]: 1, [idBracers]: 1 }, ["Added", "list.html"]]);
+  await waitFor(`!document.querySelector('#detail .seladd button').hidden`, "Add button back after Added", 4000);
   await setSearch("");
+  await ev(`localStorage.removeItem('mng.list.v1'); window.dispatchEvent(new StorageEvent('storage', { key: 'mng.list.v1' }))`);
+  eq("3 ticked, list empty: Add button reads Add 3 to list, no Added link, no List link", [await addBtn(), await addedLink(), await listLink()], ["Add 3 to list", null, null]);
+  await click("#detail .seladd button");
+  eq("Add stores the 3 IDs with 1 craft, shows the Added link to list.html, the ticks stay, the top bar shows List (3)",
+    [await storedList(), await addedLink(), await addBtn(), (await ticked()).length, await listLink()],
+    [{ [idSword]: 1, [idMace]: 1, [idBracers]: 1 }, ["Added", "list.html"], null, 3, ["List (3)", "list.html"]]);
+  eq("after Add the focus is on the Added link", await ev(`document.activeElement === document.querySelector('#detail .seladd a')`), true);
+  await waitFor(`!document.querySelector('#detail .seladd button').hidden`, "Add button back after Added", 4000);
+  eq("after the Added time the Add button is back and has the focus", [await addBtn(), await addedLink(), await ev(`document.activeElement === document.querySelector('#detail .seladd button')`)], ["Add 3 to list", null, true]);
+  await ev(`localStorage.setItem('mng.list.v1', JSON.stringify({ [${JSON.stringify(idMace)}]: 5 }))`);
+  await click("#detail .seladd button");
+  eq("Add again: no duplicates, an ID in the list keeps its crafts",
+    await storedList(), { [idMace]: 5, [idSword]: 1, [idBracers]: 1 });
+  await waitFor(`!document.querySelector('#detail .seladd button').hidden`, "Add button back after Added", 4000);
+  await ev(`localStorage.setItem('mng.list.v1', '{bad')`);
+  await click("#detail .seladd button");
+  eq("a malformed stored list reads as empty: Add replaces it", await storedList(), { [idSword]: 1, [idMace]: 1, [idBracers]: 1 });
+  await ev(`localStorage.removeItem('mng.list.v1'); window.dispatchEvent(new StorageEvent('storage', { key: 'mng.list.v1' }))`);
+  eq("a storage event with an empty list hides the List link", await listLink(), null);
+  await ev(`localStorage.setItem('mng.list.v1', JSON.stringify({ '5': 2, '6': 1 })); window.dispatchEvent(new StorageEvent('storage', { key: 'mng.list.v1' }))`);
+  eq("a storage event with 2 IDs shows List (2)", await listLink(), ["List (2)", "list.html"]);
+  await ev(`window.dispatchEvent(new StorageEvent('storage', { key: null }))`);
+  eq("a storage event with key null re-reads the list (cleared by another tab): List (2) stays while 2 IDs exist", await listLink(), ["List (2)", "list.html"]);
+  await ev(`localStorage.clear(); window.dispatchEvent(new StorageEvent('storage', { key: null }))`);
+  eq("a storage event with key null after localStorage.clear hides the List link", await listLink(), null);
+  // A failed write: the button says Add failed for 2 s and shows no Added link
+  await waitFor(`!document.querySelector('#detail .seladd button').hidden`, "Add button back after Added", 4000);
+  await ev(`window.__setItem = Storage.prototype.setItem; Storage.prototype.setItem = () => { throw new Error('quota'); }`);
+  await click("#detail .seladd button");
+  eq("a failed write shows Add failed on the button and no Added link", [await addBtn(), await addedLink(), await listLink()], ["Add failed", null, null]);
+  await ev(`Storage.prototype.setItem = window.__setItem`);
+  await waitFor(`document.querySelector('#detail .seladd button').textContent === 'Add 3 to list'`, "Add label back after Add failed", 4000);
+  // Stored values that are not a valid list read as dropped entries
+  const readList = async (raw) => ev(`(() => { localStorage.setItem('mng.list.v1', ${JSON.stringify(raw)}); return listRead(); })()`);
+  for (const [raw, want] of [
+    ['{"1":0}', {}], ['{"1":-2}', {}], ['{"1":1.5}', {}], ['{"1":"x"}', {}], ['[1,2]', {}], ['null', {}],
+    ['{"abc":2,"01":2,"-3":2,"1.5":2,"":2}', {}], ['{"1":1000,"2":999,"3":5}', { 1: 999, 2: 999, 3: 5 }],
+    ['{"1":0,"2":3,"3":"x","abc":1,"4":2.5}', { 2: 3 }],
+  ]) eq("listRead of " + raw, await readList(raw), want);
+  await ev(`localStorage.removeItem('mng.list.v1')`);
   // Untick one by one: the boxes go away with the last tick, the detail box stays
   await selBox("Copper Bracers");
   await selBox("Copper Mace");
@@ -1263,6 +1311,7 @@ async function main() {
   await selBox("Copper Sword");
   eq("unticking the last tick hides the boxes, All, aria-checked and Copy; the detail box stays",
     [await boxesShown(), await allState(), await checkedAttrs(), await ctl(), await detBox(), await ev(`getComputedStyle(document.querySelector('#detail .idsel')).display !== 'none'`)], [false, null, 0, null, false, true]);
+  eq("nothing ticked: the Add button is hidden", await addBtn(), null);
 
   // Space on a row that unticks the last tick: the keyup must not click the row (select it, open the phone detail)
   await selectRow("Copper Bracers");

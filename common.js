@@ -709,3 +709,37 @@ function knownBySection(box, rec) {
     box.appendChild(line);
   }
 }
+
+// The consumable list: localStorage "mng.list.v1" holds {recipeId: crafts}. A malformed
+// value reads as an empty list.
+const LIST_KEY = "mng.list.v1";
+const LIST_MAX_CRAFTS = 999;
+
+function listRead() {
+  const out = {};
+  try {
+    const o = JSON.parse(localStorage.getItem(LIST_KEY));
+    if (isObj(o)) {
+      for (const [id, n] of Object.entries(o)) {
+        if (/^[1-9]\d*$/.test(id) && Number.isInteger(n) && n >= 1) out[id] = Math.min(n, LIST_MAX_CRAFTS);
+      }
+    }
+  } catch (e) { /* absent, malformed or storage blocked: empty */ }
+  return out;
+}
+
+// Returns false when the storage refuses the write.
+function listWrite(list) {
+  try {
+    localStorage.setItem(LIST_KEY, JSON.stringify(list));
+    return true;
+  } catch (e) { return false; }
+}
+
+// Adds the IDs with 1 craft each; an ID that is in the list keeps its crafts.
+// Returns false when the list was not kept.
+function listAdd(ids) {
+  const list = listRead();
+  for (const id of ids) if (!Object.hasOwn(list, id)) list[id] = 1;
+  return listWrite(list);
+}

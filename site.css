@@ -21,6 +21,9 @@ body {
   font: 15px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
 }
 #app { height: 100vh; height: 100dvh; display: flex; flex-direction: column; gap: 6px; padding: 24px 24px 6px; }
+header { display: flex; align-items: baseline; gap: 16px; }
+.listlink { color: var(--gold); font-size: 14px; }
+a.idcopy { color: var(--gold); }
 h1 { margin: 0; color: var(--gold); font-size: 18px; font-weight: 600; }
 input, button {
   background: #16161d;
@@ -234,6 +237,8 @@ h2.group { margin: 0; padding: 4px 8px; color: var(--gold); font-size: 15px; fon
   .tab { flex: none; min-height: 40px; }
   .recipe { display: flex; align-items: center; min-height: 40px; }
   .cathead { min-height: 40px; }
+  header { flex-wrap: wrap; }
+  .listlink:not([hidden]) { display: inline-flex; align-items: center; min-height: 40px; }
   /* The tap target of the row box is 32px: the box is 20px, the ::before adds 6px on each side. */
   .rsel, .cattick { width: 20px; height: 20px; }
   .rsel { margin-right: 14px; margin-left: 6px; }
