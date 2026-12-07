@@ -277,7 +277,7 @@ function copyButton() {
   return copy;
 }
 
-const addLabel = () => "Add " + selection.size + " to list";
+const addLabel = () => "Add selected " + selection.size + " to list";
 
 // The "My consume list (n)" link in the top bar: shown while the list has IDs.
 function updateListLink() {

@@ -1270,14 +1270,14 @@ async function main() {
   await waitFor(`!document.querySelector('#detail .seladd button').hidden`, "Add button back after Added", 4000);
   await setSearch("");
   await ev(`localStorage.removeItem('mng.list.v1'); window.dispatchEvent(new StorageEvent('storage', { key: 'mng.list.v1' }))`);
-  eq("3 ticked, list empty: Add button reads Add 3 to list, no Added link, no List link", [await addBtn(), await addedLink(), await listLink()], ["Add 3 to list", null, null]);
+  eq("3 ticked, list empty: Add button reads Add selected 3 to list, no Added link, no List link", [await addBtn(), await addedLink(), await listLink()], ["Add selected 3 to list", null, null]);
   await click("#detail .seladd button");
   eq("Add stores the 3 IDs with 1 craft, shows the Added link to list.html, the ticks stay, the top bar shows My consume list (3)",
     [await storedList(), await addedLink(), await addBtn(), (await ticked()).length, await listLink()],
     [{ [idSword]: 1, [idMace]: 1, [idBracers]: 1 }, ["Added", "list.html"], null, 3, ["My consume list (3)", "list.html"]]);
   eq("after Add the focus is on the Added link", await ev(`document.activeElement === document.querySelector('#detail .seladd a')`), true);
   await waitFor(`!document.querySelector('#detail .seladd button').hidden`, "Add button back after Added", 4000);
-  eq("after the Added time the Add button is back and has the focus", [await addBtn(), await addedLink(), await ev(`document.activeElement === document.querySelector('#detail .seladd button')`)], ["Add 3 to list", null, true]);
+  eq("after the Added time the Add button is back and has the focus", [await addBtn(), await addedLink(), await ev(`document.activeElement === document.querySelector('#detail .seladd button')`)], ["Add selected 3 to list", null, true]);
   await ev(`localStorage.setItem('mng.list.v1', JSON.stringify({ [${JSON.stringify(idMace)}]: 5 }))`);
   await click("#detail .seladd button");
   eq("Add again: no duplicates, an ID in the list keeps its crafts",
@@ -1312,7 +1312,7 @@ async function main() {
   await click("#detail .seladd button");
   eq("a failed write shows Add failed on the button and no Added link", [await addBtn(), await addedLink(), await listLink()], ["Add failed", null, null]);
   await ev(`Storage.prototype.setItem = window.__setItem`);
-  await waitFor(`document.querySelector('#detail .seladd button').textContent === 'Add 3 to list'`, "Add label back after Add failed", 4000);
+  await waitFor(`document.querySelector('#detail .seladd button').textContent === 'Add selected 3 to list'`, "Add label back after Add failed", 4000);
   // Stored values that are not a valid list read as dropped entries
   const readList = async (raw) => ev(`(() => { localStorage.setItem('mng.list.v1', ${JSON.stringify(raw)}); return listRead(); })()`);
   for (const [raw, want] of [
