@@ -47,6 +47,7 @@ button:hover { background: var(--hover); }
 .tabs { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 10px; }
 .tab { padding: 4px 12px; }
 .tab[aria-pressed="true"] { color: var(--gold); border-bottom-color: var(--gold); }
+.tabsep { flex: none; width: 1px; margin: 4px 6px; background: var(--divider); }
 .profline { display: flex; justify-content: space-between; align-items: center; gap: 12px; color: var(--detail); border-bottom: 1px solid var(--divider); padding-bottom: 4px; }
 .error { color: #ff8a80; border: 1px solid #7a2e28; padding: 4px 8px; }
 .panes { flex: 1; min-height: 0; display: flex; }

@@ -3,6 +3,10 @@
 // The in-game paste line. Its length must stay <= 255 (chat line limit). Now 248.
 const SHARE_LINE = '/run local n,m=0,"" for _,i in ipairs(C_TradeSkillUI.GetAllRecipeIDs()) do if C_TradeSkillUI.GetRecipeInfo(i).learned then n=n+1 m=m..i.."," end end m=n..":"..m for i=1,#m,250 do C_ChatInfo.SendAddonMessage("MngH1Ash40B",m:sub(i,i+249),"GUILD") end';
 
+// Secondary professions (skill line IDs): their tabs come after the main ones.
+// Poisons, First Aid, Herbalism, Mining, Fishing, Skinning, Comprehension.
+const SECONDARY_PROFS = new Set(["40", "129", "182", "186", "356", "393", "3012"]);
+
 let scrolledTab = null; // the tab last scrolled into view (the tab row scrolls sideways on phones)
 let currentTab = null; // profession ID string
 let query = "";
@@ -382,7 +386,15 @@ function select(idx, focus, scroll) {
 function renderTabs() {
   const nav = $("tabs");
   if (!nav.children.length) {
-    for (const p of professionList()) {
+    // Main professions first, then a divider and the secondary ones.
+    const profs = professionList();
+    const main = profs.filter((p) => !SECONDARY_PROFS.has(p.id));
+    const second = profs.filter((p) => SECONDARY_PROFS.has(p.id));
+    for (const p of main.length && second.length ? [...main, null, ...second] : profs) {
+      if (!p) {
+        nav.appendChild(el("span", "tabsep"));
+        continue;
+      }
       const b = el("button", "tab", p.name);
       b.type = "button";
       b.dataset.prof = p.id;
@@ -398,7 +410,7 @@ function renderTabs() {
     }
   }
   // Update in place so a focused tab keeps focus.
-  for (const b of nav.children) {
+  for (const b of nav.querySelectorAll(".tab")) {
     const on = !(query.trim() && searchAll) && b.dataset.prof === currentTab;
     b.setAttribute("aria-pressed", on ? "true" : "false");
     if (on && scrolledTab !== b.dataset.prof) {
