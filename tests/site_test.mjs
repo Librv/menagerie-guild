@@ -105,6 +105,11 @@ const footerVariant = (page, dataBuild, recipesBuild) => {
 };
 footerVariant("footnodata", undefined, "1.60.1.71140");
 footerVariant("footodd", "1.2<img src=x onerror=window.__xss=1>", 5);
+// recipes.json wins over the scan: other name, reagents and outputQty for Copper Bracers (2663), the same reagents
+// for the Brown Linen Robe (7623), which the scan marks incomplete.
+fs.writeFileSync(path.join(siteDir, "dbwins-recipes.json"), JSON.stringify({ ...fixRecipes, recipes: { ...fixRecipes.recipes,
+  2663: { ...fixRecipes.recipes[2663], name: "Db Bracers", outputQty: 2, reagents: [[2840, 4], [2589, 1]] } } }));
+fs.writeFileSync(path.join(siteDir, "dbwins.html"), indexHtml.replace(dataUrlMeta, "$1data.json$2").replace(recipesUrlMeta, "$1dbwins-recipes.json$2"));
 // requiresLinks missing, and not a map (an array).
 for (const [page, links] of [["reqnolinks", undefined], ["reqbadlinks", [{ Anvil: { object: 1685 } }]]]) {
   fs.writeFileSync(path.join(siteDir, page + "-recipes.json"), JSON.stringify({ ...fixRecipes, requiresLinks: links }));
@@ -552,7 +557,7 @@ async function main() {
   check("1280x800: search left of share box, same row", wide.sr <= wide.hl && wide.ht < wide.sb, wide);
   check("1280x800: search field top lines up with the share line, checkbox above it, tabs below", Math.abs(wide.st - wide.slt) <= 2 && wide.lab2 <= wide.st && wide.sb <= wide.tabt, wide);
   const footerText = () => ev(`document.getElementById('footer').innerText`);
-  eq("footer (no recipes.json on the page): the data.json build, then the site version", await footerText(), "WoW Forever 1.60.1.71139 · 1.12.7");
+  eq("footer (no recipes.json on the page): the data.json build, then the site version", await footerText(), "WoW Forever 1.60.1.71139 · 1.12.8");
   const foot = await ev(`(() => { const p = document.getElementById('panes').getBoundingClientRect(), f = document.getElementById('footer').getBoundingClientRect(); return {above: f.top - p.bottom, below: innerHeight - f.bottom}; })()`);
   check("1280x800: footer under the panes, the same space below it as above it", foot.above > 0 && Math.abs(foot.above - foot.below) <= 1, foot);
   const metrics =(width, height, mobile) => S("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile });
@@ -1465,6 +1470,17 @@ async function main() {
   eq("# term matches the recipes.json description of a known recipe that has no addon tip", await dbKnown(), ["Bronze Axe"]);
   await setSearch("");
 
+  await loadCat("/dbwins.html");
+  await clickTab("Blacksmithing");
+  await selectRow("Copper Bracers x2");
+  eq("scanned recipe that recipes.json has: reagents and outputQty from recipes.json, name from the scan",
+    [await detailName(), (await detailText()).includes("4x Item 2840"), (await detailText()).includes("6x Item 2840")], ["Copper Bracers", true, false]);
+  await clickTab("Tailoring");
+  await selectRow("Brown Linen Robe");
+  const robeDb = await detailText();
+  check("scanned recipe that recipes.json has: reagents shown, no incomplete note from the scan",
+    robeDb.includes("3x Bolt of Linen Cloth") && !robeDb.includes("Some reagents are unknown"), robeDb);
+
   // Gaps: a profession with no recipes.json entry, a spell recipe in cat mode, corrupt stored values
   await loadCat("/catnoprof.html");
   await clickTab("E");
@@ -1542,17 +1558,17 @@ async function main() {
     await waitFor(`document.querySelectorAll('#list .recipe').length > 0`, "list on " + page);
     return [await footerText(), await ev(`[document.querySelectorAll('#footer *').length, typeof window.__xss]`)];
   };
-  eq("footer: both builds when both files have one", await footerOf("/cat.html"), ["WoW Forever 1.60.1.71139 · Recipes 1.60.1.71139 · 1.12.7", [2, "undefined"]]);
+  eq("footer: both builds when both files have one", await footerOf("/cat.html"), ["WoW Forever 1.60.1.71139 · Recipes 1.60.1.71139 · 1.12.8", [2, "undefined"]]);
   await metrics(375, 740, true);
   await sleep(100);
   const wrap = await ev(`(() => { const f = document.getElementById('footer').getBoundingClientRect(); return {fb: f.bottom, ih: innerHeight, sh: document.documentElement.scrollHeight, sw: document.documentElement.scrollWidth, iw: innerWidth}; })()`);
   check("375x740: footer with both builds: no page scroll, no horizontal overflow, inside the viewport", wrap.sh <= wrap.ih && wrap.sw <= wrap.iw && wrap.fb <= wrap.ih, wrap);
   await metrics(1280, 800, false);
   await sleep(100);
-  eq("footer: data.json without a build leaves out that part", await footerOf("/footnodata.html"), ["Recipes 1.60.1.71140 · 1.12.7", [2, "undefined"]]);
-  eq("footer: odd builds (markup, a number) are left out, nothing injected", await footerOf("/footodd.html"), ["1.12.7", [2, "undefined"]]);
+  eq("footer: data.json without a build leaves out that part", await footerOf("/footnodata.html"), ["Recipes 1.60.1.71140 · 1.12.8", [2, "undefined"]]);
+  eq("footer: odd builds (markup, a number) are left out, nothing injected", await footerOf("/footodd.html"), ["1.12.8", [2, "undefined"]]);
   const errsFoot = consoleErrors.length;
-  eq("footer: recipes.json failed leaves out the Recipes part", await footerOf("/catfail.html"), ["WoW Forever 1.60.1.71139 · 1.12.7", [2, "undefined"]]);
+  eq("footer: recipes.json failed leaves out the Recipes part", await footerOf("/catfail.html"), ["WoW Forever 1.60.1.71139 · 1.12.8", [2, "undefined"]]);
   eq("no other console errors from the footer pages", consoleErrors.splice(errsFoot).filter((e) => !expected404(e)), []);
 
   // The list page: rows for the stored IDs, detail, remove, Clear, phone

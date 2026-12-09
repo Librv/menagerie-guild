@@ -380,18 +380,25 @@ function recipeFromDb(d) {
 
 const descOf = (d) => (typeof d.desc === "string" ? d.desc : "");
 
-// data.json has the recipe unless no member scanned it (added by hand in the
-// addon): then recipes.json supplies name, reagents, output and description.
-// noData is set when neither source has the recipe.
 // The recipe or item of data.json with this ID, or undefined. The IDs come from the data, which guild
 // members upload: an ID such as "constructor" or "__proto__" must not find an Object property.
 const dataRecipe = (id) => (Object.hasOwn(data.recipes, id) ? data.recipes[id] : undefined);
 const dataItem = (id) => (Object.hasOwn(data.items, id) ? data.items[id] : undefined);
 
+// data.json has the recipe unless no member scanned it (added by hand in the
+// addon): then recipes.json supplies name, reagents, output and description.
+// When both have it, reagents, output and outputQty come from recipes.json:
+// it has the hotfixes of the game, an older scan does not. The name and tip
+// come from data.json. The incomplete flag of the scan is for its own reagents.
+// noData is set when neither source has the recipe.
 function recipeInfo(id) {
   const r = dataRecipe(id);
   const d = dbRecipe(id);
-  if (r) return { id, name: r.name || (d && d.name) || "Recipe " + id, r, desc: d ? descOf(d) : "" };
+  if (r && d) {
+    const { output, outputQty, reagents, incomplete, ...scan } = r;
+    return { id, name: r.name || d.name || "Recipe " + id, r: { ...scan, ...recipeFromDb(d) }, desc: descOf(d) };
+  }
+  if (r) return { id, name: r.name || "Recipe " + id, r, desc: "" };
   if (d) return { id, name: d.name, r: recipeFromDb(d), desc: descOf(d), fromDb: true };
   return { id, name: "Recipe " + id, r: {}, noData: true };
 }
